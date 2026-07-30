@@ -12,9 +12,9 @@ type handlers struct {
 
 func buildHandlers(c *connections, mCfg config.MinioConfig) handlers {
 	healthSvc := health.NewService(
-		health.NewRepository(c.sql),
-		health.NewRedis(c.redis),
-		health.NewStorage(c.minio, mCfg.Bucket),
+		health.NewPostgresChecker(c.sql),
+		health.NewRedisChecker(c.redis),
+		health.NewMinioChecker(c.minio, mCfg.Bucket),
 	)
 	return handlers{
 		health: health.NewHandler(healthSvc),
