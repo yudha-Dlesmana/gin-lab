@@ -2,7 +2,7 @@ basePath: /
 definitions:
   health.Report:
     properties:
-      health:
+      checks:
         items:
           $ref: '#/definitions/health.Result'
         type: array

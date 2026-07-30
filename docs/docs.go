@@ -66,7 +66,7 @@ const docTemplate = `{
         "health.Report": {
             "type": "object",
             "properties": {
-                "health": {
+                "checks": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/health.Result"

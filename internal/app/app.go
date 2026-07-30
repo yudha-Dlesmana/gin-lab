@@ -23,11 +23,14 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, a.abort(err)
 	}
 
-	h := buildHandlers(conns, cfg.Minio)
+	h := buildHandlers(conns, cfg)
 
 	gin.SetMode(cfg.App.GinMode())
 
-	engine := router.New(h.health, cfg.App)
+	engine := router.New(router.Options{
+		Config: cfg.App,
+		System: []router.Registrar{h.health},
+	})
 
 	a.server = &http.Server{
 		Addr:              cfg.App.Addr(),

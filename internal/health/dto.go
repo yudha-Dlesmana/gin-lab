@@ -2,7 +2,7 @@ package health
 
 type Report struct {
 	Status string   `json:"status"`
-	Checks []Result `json:"check,omitempty"`
+	Checks []Result `json:"checks,omitempty"`
 }
 
 type Result struct {
