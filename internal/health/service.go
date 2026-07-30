@@ -1,11 +1,9 @@
-package service
+package health
 
 import (
 	"context"
 	"sync"
 	"time"
-
-	"gin-boilerplate/internal/dto"
 )
 
 type Checker interface {
@@ -30,12 +28,12 @@ func NewHealthService(checkers ...Checker) *HealthService {
 	}
 }
 
-func (s *HealthService) Live() dto.HealthReport {
-	return dto.HealthReport{Status: StatusUp}
+func (s *HealthService) Live() HealthReport {
+	return HealthReport{Status: StatusUp}
 }
 
-func (s *HealthService) Ready(ctx context.Context) dto.HealthReport {
-	results := make([]dto.HealthResult, len(s.checkers))
+func (s *HealthService) Ready(ctx context.Context) HealthReport {
+	results := make([]HealthResult, len(s.checkers))
 
 	var wg sync.WaitGroup
 	for i, c := range s.checkers {
@@ -47,7 +45,7 @@ func (s *HealthService) Ready(ctx context.Context) dto.HealthReport {
 	}
 	wg.Wait()
 
-	report := dto.HealthReport{Status: StatusUp, Health: results}
+	report := HealthReport{Status: StatusUp, Health: results}
 	for _, r := range results {
 		if r.Status == StatusDown {
 			report.Status = StatusDown
@@ -57,14 +55,14 @@ func (s *HealthService) Ready(ctx context.Context) dto.HealthReport {
 	return report
 }
 
-func (s *HealthService) check(ctx context.Context, c Checker) dto.HealthResult {
+func (s *HealthService) check(ctx context.Context, c Checker) HealthResult {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
 	start := time.Now()
 	err := c.Ping(ctx)
 
-	res := dto.HealthResult{
+	res := HealthResult{
 		Name:      c.Name(),
 		Status:    StatusUp,
 		LatencyMs: time.Since(start).Milliseconds(),

@@ -3,7 +3,7 @@ package router
 import (
 	_ "gin-boilerplate/docs"
 	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/handler"
+	"gin-boilerplate/internal/health"
 	"net/http"
 
 	swaggerFiles "github.com/swaggo/files"
@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func New(health *handler.HealthHandler, cfg config.AppConfig) *gin.Engine {
+func New(health *health.HealthHandler, cfg config.AppConfig) *gin.Engine {
 	engine := gin.New()
 	engine.Use(gin.Recovery())
 

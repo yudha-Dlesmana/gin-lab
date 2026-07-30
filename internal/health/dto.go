@@ -1,4 +1,4 @@
-package dto
+package health
 
 type HealthReport struct {
 	Status string         `json:"status"`

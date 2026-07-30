@@ -1,17 +1,16 @@
-package handler
+package health
 
 import (
-	"gin-boilerplate/internal/service"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 )
 
 type HealthHandler struct {
-	svc *service.HealthService
+	svc *HealthService
 }
 
-func NewHealthHandler(svc *service.HealthService) *HealthHandler {
+func NewHealthHandler(svc *HealthService) *HealthHandler {
 	return &HealthHandler{svc: svc}
 }
 
@@ -36,7 +35,7 @@ func (h *HealthHandler) Ready(c *gin.Context) {
 	report := h.svc.Ready(c.Request.Context())
 
 	status := http.StatusOK
-	if report.Status == service.StatusDown {
+	if report.Status == StatusDown {
 		status = http.StatusServiceUnavailable
 	}
 
