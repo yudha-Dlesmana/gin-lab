@@ -7,16 +7,16 @@ import (
 )
 
 type handlers struct {
-	health *health.HealthHandler
+	health *health.Handler
 }
 
 func buildHandlers(c *connections, mCfg config.MinioConfig) handlers {
-	healthSvc := health.NewHealthService(
-		health.NewHealthRepository(c.sql),
-		health.NewHealthRedis(c.redis),
-		health.NewHealthStorage(c.minio, mCfg.Bucket),
+	healthSvc := health.NewService(
+		health.NewRepository(c.sql),
+		health.NewRedis(c.redis),
+		health.NewStorage(c.minio, mCfg.Bucket),
 	)
 	return handlers{
-		health: health.NewHealthHandler(healthSvc),
+		health: health.NewHandler(healthSvc),
 	}
 }

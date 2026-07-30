@@ -1,15 +1,15 @@
 basePath: /
 definitions:
-  dto.HealthReport:
+  health.Report:
     properties:
       health:
         items:
-          $ref: '#/definitions/dto.HealthResult'
+          $ref: '#/definitions/health.Result'
         type: array
       status:
         type: string
     type: object
-  dto.HealthResult:
+  health.Result:
     properties:
       error:
         type: string
@@ -36,7 +36,7 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/dto.HealthReport'
+            $ref: '#/definitions/health.Report'
       summary: Liveness probe
       tags:
       - health
@@ -49,11 +49,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/dto.HealthReport'
+            $ref: '#/definitions/health.Report'
         "503":
           description: Service Unavailable
           schema:
-            $ref: '#/definitions/dto.HealthReport'
+            $ref: '#/definitions/health.Report'
       summary: Readiness probe
       tags:
       - health

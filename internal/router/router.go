@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func New(health *health.HealthHandler, cfg config.AppConfig) *gin.Engine {
+func New(health *health.Handler, cfg config.AppConfig) *gin.Engine {
 	engine := gin.New()
 	engine.Use(gin.Recovery())
 
