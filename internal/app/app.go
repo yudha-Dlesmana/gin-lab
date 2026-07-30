@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/router"
+	"gin-boilerplate/internal/validation"
 	"net/http"
 	"time"
 
@@ -18,14 +20,18 @@ type App struct {
 func New(ctx context.Context, cfg config.Config) (*App, error) {
 	a := &App{}
 
+	gin.SetMode(cfg.App.GinMode())
+
+	if err := validation.Setup(); err != nil {
+		return nil, a.abort(fmt.Errorf("setup validation: %w", err))
+	}
+
 	conns, err := a.connect(ctx, cfg)
 	if err != nil {
 		return nil, a.abort(err)
 	}
 
 	h := buildHandlers(conns, cfg)
-
-	gin.SetMode(cfg.App.GinMode())
 
 	engine := router.New(router.Options{
 		Config: cfg.App,

@@ -3,18 +3,16 @@ package config
 import (
 	"errors"
 	"fmt"
+	"gin-boilerplate/internal/validation"
 	"io/fs"
 	"net"
 	"net/url"
-	"reflect"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/go-playground/locales/en"
 	ut "github.com/go-playground/universal-translator"
 	"github.com/go-playground/validator/v10"
-	entrans "github.com/go-playground/validator/v10/translations/en"
 	"github.com/spf13/viper"
 )
 
@@ -91,30 +89,6 @@ func (r RedisConfig) Addr() string {
 	return net.JoinHostPort(r.Host, r.Port)
 }
 
-func newValidator() (*validator.Validate, ut.Translator, error) {
-	v := validator.New()
-
-	v.RegisterTagNameFunc(func(fld reflect.StructField) string {
-		name, _, _ := strings.Cut(fld.Tag.Get("mapstructure"), ",")
-		if name == "" || name == "-" {
-			return fld.Name
-		}
-		return name
-	})
-
-	locale := en.New()
-	uni := ut.New(locale, locale)
-	t, found := uni.GetTranslator("en")
-	if !found {
-		return nil, nil, errors.New("translator 'en' not found")
-	}
-	if err := entrans.RegisterDefaultTranslations(v, t); err != nil {
-		return nil, nil, fmt.Errorf("register translations: %w", err)
-	}
-
-	return v, t, nil
-}
-
 func (c Config) validate(v *validator.Validate, trans ut.Translator) error {
 	err := v.Struct(c)
 	if err == nil {
@@ -145,7 +119,7 @@ func Load() (Config, error) {
 
 	vi.AutomaticEnv()
 
-	val, trans, err := newValidator()
+	val, trans, err := validation.New("mapstructure")
 	if err != nil {
 		return Config{}, err
 	}
