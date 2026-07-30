@@ -7,20 +7,20 @@ import (
 	"github.com/minio/minio-go/v7"
 )
 
-type Storage struct {
+type MinioChecker struct {
 	client *minio.Client
 	bucket string
 }
 
-func NewStorage(client *minio.Client, bucket string) *Storage {
-	return &Storage{client: client, bucket: bucket}
+func NewMinioChecker(client *minio.Client, bucket string) *MinioChecker {
+	return &MinioChecker{client: client, bucket: bucket}
 }
 
-func (s *Storage) Name() string {
+func (s *MinioChecker) Name() string {
 	return "minio"
 }
 
-func (s *Storage) Ping(ctx context.Context) error {
+func (s *MinioChecker) Ping(ctx context.Context) error {
 	exists, err := s.client.BucketExists(ctx, s.bucket)
 	if err != nil {
 		return err
