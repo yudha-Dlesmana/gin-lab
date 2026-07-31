@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/http/bind"
-	"gin-boilerplate/internal/http/router"
 	"net/http"
 	"slices"
 	"time"
+
+	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/http/bind"
+	"gin-boilerplate/internal/http/router"
 
 	"github.com/gin-gonic/gin"
 )

@@ -22,7 +22,6 @@ type connections struct {
 func (a *App) connect(
 	ctx context.Context,
 	cfg config.Config,
-
 ) (*connections, error) {
 	gormDB, err := infra.NewPostgres(ctx, cfg.Postgres)
 	if err != nil {
