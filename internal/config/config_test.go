@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const secretValue = "d57d682a6cb716d40af123e665ab2c4c0845bda71598d03b3ae1536041ad8f27"
+const secretValue = "not-a-real-secret"
 
 func TestSecretRedactedByFmt(t *testing.T) {
 	s := Secret(secretValue)
