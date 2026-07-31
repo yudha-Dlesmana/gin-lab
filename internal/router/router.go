@@ -4,6 +4,7 @@ import (
 	"fmt"
 	_ "gin-boilerplate/docs"
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/middleware"
 	"net/http"
 
 	swaggerFiles "github.com/swaggo/files"
@@ -22,7 +23,10 @@ type Options struct {
 
 func New(opts Options) *gin.Engine {
 	engine := gin.New()
-	engine.Use(gin.Recovery())
+	engine.Use(
+		gin.Recovery(),
+		middleware.RequestID(),
+	)
 
 	seen := make(map[string]struct{})
 	mount(engine.Group("/"), opts.System, seen)

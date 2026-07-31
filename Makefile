@@ -1,7 +1,7 @@
 BINARY	:= server
 CMD 	:= ./cmd/server
 
-.PHONY: help dev docs check
+.PHONY: help dev docs check test tidy
 
 help:	## Show available targets
 		@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -19,3 +19,6 @@ check:	## Compile + static analysis
 	
 test:
 		go test ./...
+
+tidy:
+		go mod tidy
