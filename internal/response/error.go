@@ -14,10 +14,10 @@ type errorEnvelope struct {
 }
 
 type errorBody struct {
-	Code      apperror.Code
-	Message   string
-	Details   any
-	RequestID string
+	Code      apperror.Code `json:"code"`
+	Message   string        `json:"message"`
+	Details   any           `json:"details,omitempty"`
+	RequestID string        `json:"request_id,omitempty"`
 }
 
 func Error(c *gin.Context, err error) {
