@@ -24,6 +24,7 @@ type Options struct {
 func New(opts Options) *gin.Engine {
 	engine := gin.New()
 	engine.Use(
+		middleware.Logger("/health/live", "/health/ready"),
 		middleware.Recovery(),
 		middleware.RequestID(),
 	)
