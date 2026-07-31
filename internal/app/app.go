@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/http/binding"
 	"gin-boilerplate/internal/http/router"
-	"gin-boilerplate/internal/http/validation"
 	"net/http"
 	"slices"
 	"time"
@@ -24,7 +24,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 
 	gin.SetMode(cfg.App.GinMode())
 
-	if err := validation.Setup(); err != nil {
+	if err := binding.Setup(); err != nil {
 		return nil, a.abort(fmt.Errorf("setup validation: %w", err))
 	}
 

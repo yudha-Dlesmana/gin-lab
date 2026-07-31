@@ -1,8 +1,9 @@
-package validation
+package binding
 
 import (
 	"errors"
 	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/validation"
 
 	"github.com/gin-gonic/gin/binding"
 	ut "github.com/go-playground/universal-translator"
@@ -17,7 +18,7 @@ func Setup() error {
 		return errors.New("gin binding validator is not *validator.Validate")
 	}
 
-	t, err := configure(engine, "json")
+	t, err := validation.Configure(engine, "json")
 	if err != nil {
 		return err
 	}

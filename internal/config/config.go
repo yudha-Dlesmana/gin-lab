@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"gin-boilerplate/internal/http/validation"
+	"gin-boilerplate/internal/validation"
 
 	"github.com/gin-gonic/gin"
 	ut "github.com/go-playground/universal-translator"

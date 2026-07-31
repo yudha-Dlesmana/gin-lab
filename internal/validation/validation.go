@@ -14,14 +14,14 @@ import (
 
 func New(tagName string) (*validator.Validate, ut.Translator, error) {
 	v := validator.New()
-	trans, err := configure(v, tagName)
+	trans, err := Configure(v, tagName)
 	if err != nil {
 		return nil, nil, err
 	}
 	return v, trans, nil
 }
 
-func configure(v *validator.Validate, tagName string) (ut.Translator, error) {
+func Configure(v *validator.Validate, tagName string) (ut.Translator, error) {
 	v.RegisterTagNameFunc(func(field reflect.StructField) string {
 		name, _, _ := strings.Cut(field.Tag.Get(tagName), ",")
 		if name == "" || name == "-" {
