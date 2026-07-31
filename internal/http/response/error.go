@@ -3,7 +3,7 @@ package response
 import (
 	"errors"
 	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/reqctx"
+	"gin-boilerplate/internal/http/reqctx"
 	"log/slog"
 
 	"github.com/gin-gonic/gin"

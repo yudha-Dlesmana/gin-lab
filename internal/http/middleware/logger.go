@@ -1,10 +1,11 @@
 package middleware
 
 import (
-	"gin-boilerplate/internal/reqctx"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"gin-boilerplate/internal/http/reqctx"
 
 	"github.com/gin-gonic/gin"
 )

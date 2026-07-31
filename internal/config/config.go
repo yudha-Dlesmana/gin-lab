@@ -3,12 +3,13 @@ package config
 import (
 	"errors"
 	"fmt"
-	"gin-boilerplate/internal/validation"
 	"io/fs"
 	"net"
 	"net/url"
 	"strings"
 	"time"
+
+	"gin-boilerplate/internal/http/validation"
 
 	"github.com/gin-gonic/gin"
 	ut "github.com/go-playground/universal-translator"

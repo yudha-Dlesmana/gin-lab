@@ -4,7 +4,7 @@ import (
 	"fmt"
 	_ "gin-boilerplate/docs"
 	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/middleware"
+	"gin-boilerplate/internal/http/middleware"
 	"net/http"
 
 	swaggerFiles "github.com/swaggo/files"

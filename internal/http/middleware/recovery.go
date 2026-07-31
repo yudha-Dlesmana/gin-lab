@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/response"
+	"gin-boilerplate/internal/http/response"
 	"log/slog"
 	"net"
 	"os"

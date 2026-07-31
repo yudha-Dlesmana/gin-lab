@@ -1,10 +1,11 @@
 package middleware
 
 import (
-	"gin-boilerplate/internal/reqctx"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"gin-boilerplate/internal/http/reqctx"
 
 	"github.com/gin-gonic/gin"
 )

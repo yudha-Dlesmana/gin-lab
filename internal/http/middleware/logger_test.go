@@ -11,7 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// capture collects every record written through slog during one test.
 type capture struct {
 	slog.Handler
 	records []slog.Record
@@ -24,7 +23,6 @@ func (c *capture) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
-// useCapture installs a capturing logger and restores the previous one.
 func useCapture(t *testing.T) *capture {
 	t.Helper()
 
@@ -36,7 +34,6 @@ func useCapture(t *testing.T) *capture {
 	return h
 }
 
-// attrsOf flattens a record's attributes for assertions.
 func attrsOf(r slog.Record) map[string]string {
 	out := make(map[string]string)
 	r.Attrs(func(a slog.Attr) bool {

@@ -1,7 +1,7 @@
 package middleware
 
 import (
-	"gin-boilerplate/internal/reqctx"
+	"gin-boilerplate/internal/http/reqctx"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/xid"
