@@ -10,11 +10,8 @@ type modules struct {
 	system []router.Registrar
 	api    []router.Registrar
 }
-type handlers struct {
-	health *health.Handler
-}
 
-func buildHandlers(c *connections, cfg config.Config) modules {
+func buildModules(c *connections, cfg config.Config) modules {
 	healthSvc := health.NewService(
 		health.NewPostgresChecker(c.sql),
 		health.NewRedisChecker(c.redis),

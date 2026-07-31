@@ -34,7 +34,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, a.abort(err)
 	}
 
-	mod := buildHandlers(conns, cfg)
+	mod := buildModules(conns, cfg)
 
 	engine := router.New(router.Options{
 		Config: cfg.App,
