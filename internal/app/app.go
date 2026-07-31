@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/router"
 	"gin-boilerplate/internal/validation"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -64,12 +66,13 @@ func (a *App) abort(err error) error {
 }
 
 func (a *App) closeAll() error {
-	var firstErr error
-	for i := len(a.closers) - 1; i >= 0; i-- {
-		if cerr := a.closers[i](); cerr != nil && firstErr == nil {
-			firstErr = cerr
+	var errs []error
+	for _, v := range slices.Backward(a.closers) {
+		if cerr := v(); cerr != nil {
+			errs = append(errs, cerr)
 		}
 	}
 	a.closers = nil
-	return firstErr
+
+	return errors.Join(errs...)
 }
