@@ -1,25 +1,22 @@
 package app
 
 import (
-	"gin-boilerplate/internal/cache"
 	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/handler"
-	"gin-boilerplate/internal/repository"
-	"gin-boilerplate/internal/service"
-	"gin-boilerplate/internal/storage"
+
+	"gin-boilerplate/internal/health"
 )
 
 type handlers struct {
-	health *handler.HealthHandler
+	health *health.Handler
 }
 
-func buildHandlers(c *connections, mCfg config.MinioConfig) handlers {
-	healthSvc := service.NewHealthService(
-		repository.NewHealthRepository(c.sql),
-		cache.NewHealthRedis(c.redis),
-		storage.NewHealthStorage(c.minio, mCfg.Bucket),
+func buildHandlers(c *connections, cfg config.Config) handlers {
+	healthSvc := health.NewService(
+		health.NewPostgresChecker(c.sql),
+		health.NewRedisChecker(c.redis),
+		health.NewMinioChecker(c.minio, cfg.Minio.Bucket),
 	)
 	return handlers{
-		health: handler.NewHealthHandler(healthSvc),
+		health: health.NewHandler(healthSvc),
 	}
 }

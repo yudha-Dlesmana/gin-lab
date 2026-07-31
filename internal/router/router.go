@@ -1,9 +1,10 @@
 package router
 
 import (
+	"fmt"
 	_ "gin-boilerplate/docs"
 	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/handler"
+	"gin-boilerplate/internal/middleware"
 	"net/http"
 
 	swaggerFiles "github.com/swaggo/files"
@@ -12,17 +13,27 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func New(health *handler.HealthHandler, cfg config.AppConfig) *gin.Engine {
+const apiBasePath = "/api/v1"
+
+type Options struct {
+	Config config.AppConfig
+	System []Registrar
+	API    []Registrar
+}
+
+func New(opts Options) *gin.Engine {
 	engine := gin.New()
-	engine.Use(gin.Recovery())
+	engine.Use(
+		middleware.Logger("/health/live", "/health/ready"),
+		middleware.Recovery(),
+		middleware.RequestID(),
+	)
 
-	h := engine.Group("/health")
-	{
-		h.GET("/live", health.Live)
-		h.GET("/ready", health.Ready)
-	}
+	seen := make(map[string]struct{})
+	mount(engine.Group("/"), opts.System, seen)
+	mount(engine.Group(apiBasePath), opts.API, seen)
 
-	if cfg.IsDevelopment() {
+	if opts.Config.IsDevelopment() {
 		engine.GET("/", func(ctx *gin.Context) {
 			ctx.Redirect(http.StatusTemporaryRedirect, "/swagger/index.html")
 		})
@@ -33,4 +44,15 @@ func New(health *handler.HealthHandler, cfg config.AppConfig) *gin.Engine {
 	}
 
 	return engine
+}
+
+func mount(parent *gin.RouterGroup, mods []Registrar, seen map[string]struct{}) {
+	for _, m := range mods {
+		g := parent.Group(m.Prefix())
+		if _, dup := seen[g.BasePath()]; dup {
+			panic(fmt.Sprintf("router: duplicate prefix %q from %T", g.BasePath(), m))
+		}
+		seen[g.BasePath()] = struct{}{}
+		m.RegisterRoutes(g)
+	}
 }

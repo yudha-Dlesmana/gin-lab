@@ -23,7 +23,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/dto.HealthReport"
+                            "$ref": "#/definitions/health.Report"
                         }
                     }
                 }
@@ -43,13 +43,13 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/dto.HealthReport"
+                            "$ref": "#/definitions/health.Report"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable",
                         "schema": {
-                            "$ref": "#/definitions/dto.HealthReport"
+                            "$ref": "#/definitions/health.Report"
                         }
                     }
                 }
@@ -57,13 +57,13 @@
         }
     },
     "definitions": {
-        "dto.HealthReport": {
+        "health.Report": {
             "type": "object",
             "properties": {
-                "health": {
+                "checks": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/dto.HealthResult"
+                        "$ref": "#/definitions/health.Result"
                     }
                 },
                 "status": {
@@ -71,7 +71,7 @@
                 }
             }
         },
-        "dto.HealthResult": {
+        "health.Result": {
             "type": "object",
             "properties": {
                 "error": {

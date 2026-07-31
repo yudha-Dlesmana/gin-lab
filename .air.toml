@@ -4,7 +4,7 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-  pre_cmd= ["swag init -q -g cmd/server/main.go -o docs"]
+  pre_cmd= ["make docs"]
   cmd = "go build -o ./tmp/server ./cmd/server"
   entrypoint = ["./tmp/server"]
   delay = 1000
