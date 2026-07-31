@@ -34,11 +34,12 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, a.abort(err)
 	}
 
-	h := buildHandlers(conns, cfg)
+	mod := buildHandlers(conns, cfg)
 
 	engine := router.New(router.Options{
 		Config: cfg.App,
-		System: []router.Registrar{h.health},
+		System: mod.system,
+		API:    mod.api,
 	})
 
 	a.server = &http.Server{
