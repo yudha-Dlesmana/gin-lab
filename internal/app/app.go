@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"time"
 
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/http/bind"
@@ -45,7 +44,11 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	a.server = &http.Server{
 		Addr:              cfg.App.Addr(),
 		Handler:           engine,
-		ReadHeaderTimeout: 5 * time.Second,
+		ReadHeaderTimeout: cfg.Http.ReadHeaderTimeout,
+		ReadTimeout:       cfg.Http.ReadTimeout,
+		WriteTimeout:      cfg.Http.WriteTimeout,
+		IdleTimeout:       cfg.Http.IdleTimeout,
+		MaxHeaderBytes:    cfg.Http.MaxHeaderBytes,
 	}
 
 	return a, nil

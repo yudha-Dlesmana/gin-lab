@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 const secretValue = "not-a-real-secret"
@@ -106,5 +107,90 @@ func TestDSNEscapesSpecialCharacters(t *testing.T) {
 	}
 	if mode := parsed.Query().Get("sslmode"); mode != "disable" {
 		t.Errorf("sslmode = %q, want %q", mode, "disable")
+	}
+}
+
+// setRequiredEnv fills the fields that have no default, so Load reaches the
+// HTTP section instead of failing on Postgres/MinIO credentials.
+func setRequiredEnv(t *testing.T) {
+	t.Helper()
+
+	t.Setenv("POSTGRES_USER", "app")
+	t.Setenv("POSTGRES_PASSWORD", secretValue)
+	t.Setenv("MINIO_ACCESS_KEY", "access")
+	t.Setenv("MINIO_SECRET_KEY", secretValue)
+}
+
+// The HTTP defaults must be durations, not raw numbers: viper reads an int
+// default as nanoseconds, which would make every timeout ~15ns.
+func TestLoadAppliesHTTPDefaults(t *testing.T) {
+	setRequiredEnv(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	durations := []struct {
+		name string
+		got  time.Duration
+		want time.Duration
+	}{
+		{"ReadHeaderTimeout", cfg.Http.ReadHeaderTimeout, 5 * time.Second},
+		{"ReadTimeout", cfg.Http.ReadTimeout, 15 * time.Second},
+		{"WriteTimeout", cfg.Http.WriteTimeout, 20 * time.Second},
+		{"IdleTimeout", cfg.Http.IdleTimeout, 60 * time.Second},
+	}
+	for _, d := range durations {
+		if d.got != d.want {
+			t.Errorf("%s = %v, want %v", d.name, d.got, d.want)
+		}
+	}
+
+	if cfg.Http.MaxHeaderBytes != 1<<20 {
+		t.Errorf("MaxHeaderBytes = %d, want %d", cfg.Http.MaxHeaderBytes, 1<<20)
+	}
+}
+
+func TestLoadReadsHTTPTimeoutsFromEnv(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("HTTP_READ_TIMEOUT", "30s")
+	t.Setenv("HTTP_WRITE_TIMEOUT", "45s")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Http.ReadTimeout != 30*time.Second {
+		t.Errorf("ReadTimeout = %v, want 30s", cfg.Http.ReadTimeout)
+	}
+	if cfg.Http.WriteTimeout != 45*time.Second {
+		t.Errorf("WriteTimeout = %v, want 45s", cfg.Http.WriteTimeout)
+	}
+}
+
+// WriteTimeout starts counting once the headers are read, so it also covers
+// reading the body. A value below ReadTimeout kills slow but valid uploads.
+func TestLoadRejectsInvalidHTTPTimeouts(t *testing.T) {
+	tests := map[string]struct {
+		key   string
+		value string
+	}{
+		"write timeout below read timeout":       {"HTTP_WRITE_TIMEOUT", "5s"},
+		"read header timeout above read timeout": {"HTTP_READ_HEADER_TIMEOUT", "20s"},
+		"timeout below one second":               {"HTTP_IDLE_TIMEOUT", "500ms"},
+		"max header bytes too small":             {"HTTP_MAX_HEADER_BYTES", "1024"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv(tt.key, tt.value)
+
+			if _, err := Load(); err == nil {
+				t.Errorf("Load() = nil, want error for %s=%s", tt.key, tt.value)
+			}
+		})
 	}
 }

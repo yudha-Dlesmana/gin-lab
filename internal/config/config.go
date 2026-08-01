@@ -19,6 +19,7 @@ import (
 
 type Config struct {
 	App      AppConfig
+	Http     HttpConfig
 	Postgres PostgresConfig
 	Redis    RedisConfig
 	Minio    MinioConfig
@@ -27,6 +28,13 @@ type Config struct {
 type AppConfig struct {
 	Env  string `mapstructure:"ENV" validate:"required,oneof=development production"`
 	Port string `mapstructure:"PORT" validate:"required,numeric"`
+}
+type HttpConfig struct {
+	ReadHeaderTimeout time.Duration `mapstructure:"HTTP_READ_HEADER_TIMEOUT" validate:"required,gte=1s,ltefield=ReadTimeout"`
+	ReadTimeout       time.Duration `mapstructure:"HTTP_READ_TIMEOUT" validate:"required,gte=1s"`
+	WriteTimeout      time.Duration `mapstructure:"HTTP_WRITE_TIMEOUT" validate:"required,gte=1s,gtefield=ReadTimeout"`
+	IdleTimeout       time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT" validate:"required,gte=1s"`
+	MaxHeaderBytes    int           `mapstructure:"HTTP_MAX_HEADER_BYTES" validate:"required,gte=4096"`
 }
 
 type Secret string
@@ -128,6 +136,12 @@ func Load() (Config, error) {
 	vi.SetDefault("ENV", "development")
 	vi.SetDefault("PORT", "8080")
 
+	vi.SetDefault("HTTP_READ_HEADER_TIMEOUT", "5s")
+	vi.SetDefault("HTTP_READ_TIMEOUT", "15s")
+	vi.SetDefault("HTTP_WRITE_TIMEOUT", "20s")
+	vi.SetDefault("HTTP_IDLE_TIMEOUT", "60s")
+	vi.SetDefault("HTTP_MAX_HEADER_BYTES", 1<<20)
+
 	vi.SetDefault("POSTGRES_HOST", "localhost")
 	vi.SetDefault("POSTGRES_PORT", "5432")
 	vi.SetDefault("POSTGRES_NAME", "boilerplate")
@@ -148,6 +162,13 @@ func Load() (Config, error) {
 		App: AppConfig{
 			Env:  vi.GetString("ENV"),
 			Port: vi.GetString("PORT"),
+		},
+		Http: HttpConfig{
+			ReadHeaderTimeout: vi.GetDuration("HTTP_READ_HEADER_TIMEOUT"),
+			ReadTimeout:       vi.GetDuration("HTTP_READ_TIMEOUT"),
+			WriteTimeout:      vi.GetDuration("HTTP_WRITE_TIMEOUT"),
+			IdleTimeout:       vi.GetDuration("HTTP_IDLE_TIMEOUT"),
+			MaxHeaderBytes:    vi.GetInt("HTTP_MAX_HEADER_BYTES"),
 		},
 		Postgres: PostgresConfig{
 			Host:                  vi.GetString("POSTGRES_HOST"),
