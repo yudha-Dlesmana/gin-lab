@@ -1,24 +1,15 @@
+-include .env
+
 BINARY	:= server
 CMD 	:= ./cmd/server
+DB_URL	:= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_NAME)?sslmode=$(POSTGRES_SSL_MODE)
 
-.PHONY: help dev docs check test tidy
+.DEFAULT_GOAL := help
+
+include make/*.mk
+
 
 help:	## Show available targets
 		@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-			| awk 'BEGIN {FS = ":.*?## "}; {printf "	\033[36m%-8s\033[0m %s\n", $$1, $$2}'
+			| awk 'BEGIN {FS = ":.*?## "}; {printf "	\033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
-docs:	## Regenerate OpenAPI spec into ./docs
-		swag init -d ./cmd/server,./internal/health -g main.go -o ./docs --parseInternal
-
-dev:	## Run server with hot reload
-		air
-
-check:	## Compile + static analysis
-		go build ./...
-		go vet ./...
-	
-test:
-		go test ./...
-
-tidy:
-		go mod tidy
