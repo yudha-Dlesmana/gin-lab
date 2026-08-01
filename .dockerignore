@@ -1,0 +1,19 @@
+# version control
+.git
+.gitignore
+
+# secrets
+.env*
+!.env.example
+
+# local artifacts
+tmp/
+*.log
+server
+
+# not read by the build
+Makefile
+make/
+migrations/
+README*
+.air.toml
