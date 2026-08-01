@@ -60,7 +60,7 @@ func run() error {
 	case <-ctx.Done():
 		slog.Info("shutting down")
 	}
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), cfg.Shutdown.Timeout)
 	defer cancelShutdown()
 
 	if err := a.Shutdown(shutdownCtx); err != nil {

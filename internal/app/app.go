@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
+	"time"
 
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/health"
@@ -16,9 +18,10 @@ import (
 )
 
 type App struct {
-	server  *http.Server
-	closers []func() error
-	health  *health.Service
+	server     *http.Server
+	closers    []func() error
+	health     *health.Service
+	drainDelay time.Duration
 }
 
 func New(ctx context.Context, cfg config.Config) (*App, error) {
@@ -37,6 +40,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 
 	mod := buildModules(conns, cfg)
 	a.health = mod.health
+	a.drainDelay = cfg.Shutdown.DrainDelay
 
 	engine := router.New(router.Options{
 		Config: cfg.App,
@@ -61,7 +65,26 @@ func (a *App) Run() error {
 	return a.server.ListenAndServe()
 }
 
+func (a *App) drain(ctx context.Context) {
+	a.health.Drain()
+
+	if a.drainDelay <= 0 {
+		return
+	}
+	slog.Info("draining", slog.Duration("delay", a.drainDelay))
+
+	t := time.NewTimer(a.drainDelay)
+	defer t.Stop()
+
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
+}
+
 func (a *App) Shutdown(ctx context.Context) error {
+	a.drain(ctx)
+
 	if err := a.server.Shutdown(ctx); err != nil {
 		return err
 	}

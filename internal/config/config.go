@@ -20,6 +20,7 @@ import (
 type Config struct {
 	App      AppConfig
 	Http     HttpConfig
+	Shutdown ShutdownConfig
 	Postgres PostgresConfig
 	Redis    RedisConfig
 	Minio    MinioConfig
@@ -35,6 +36,11 @@ type HttpConfig struct {
 	WriteTimeout      time.Duration `mapstructure:"HTTP_WRITE_TIMEOUT" validate:"required,gtedur=1s,gtefield=ReadTimeout"`
 	IdleTimeout       time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT" validate:"required,gtedur=1s"`
 	MaxHeaderBytes    int           `mapstructure:"HTTP_MAX_HEADER_BYTES" validate:"required,gte=4096"`
+}
+
+type ShutdownConfig struct {
+	DrainDelay time.Duration `mapstructure:"SHUTDOWN_DRAIN_DELAY" validate:"gtedur=0s,ltefield=Timeout"`
+	Timeout    time.Duration `mapstructure:"SHUTDOWN_TIMEOUT" validate:"required,gtedur=1s"`
 }
 
 type Secret string
@@ -142,6 +148,9 @@ func Load() (Config, error) {
 	vi.SetDefault("HTTP_IDLE_TIMEOUT", "60s")
 	vi.SetDefault("HTTP_MAX_HEADER_BYTES", 1<<20)
 
+	vi.SetDefault("SHUTDOWN_DRAIN_DELAY", "5s")
+	vi.SetDefault("SHUTDOWN_TIMEOUT", "30s")
+
 	vi.SetDefault("POSTGRES_HOST", "localhost")
 	vi.SetDefault("POSTGRES_PORT", "5432")
 	vi.SetDefault("POSTGRES_NAME", "boilerplate")
@@ -169,6 +178,10 @@ func Load() (Config, error) {
 			WriteTimeout:      vi.GetDuration("HTTP_WRITE_TIMEOUT"),
 			IdleTimeout:       vi.GetDuration("HTTP_IDLE_TIMEOUT"),
 			MaxHeaderBytes:    vi.GetInt("HTTP_MAX_HEADER_BYTES"),
+		},
+		Shutdown: ShutdownConfig{
+			DrainDelay: vi.GetDuration("SHUTDOWN_DRAIN_DELAY"),
+			Timeout:    vi.GetDuration("SHUTDOWN_TIMEOUT"),
 		},
 		Postgres: PostgresConfig{
 			Host:                  vi.GetString("POSTGRES_HOST"),
