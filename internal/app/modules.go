@@ -9,6 +9,7 @@ import (
 type modules struct {
 	system []router.Registrar
 	api    []router.Registrar
+	health *health.Service
 }
 
 func buildModules(c *connections, cfg config.Config) modules {
@@ -24,5 +25,6 @@ func buildModules(c *connections, cfg config.Config) modules {
 		api: []router.Registrar{
 			// business modules
 		},
+		health: healthSvc,
 	}
 }

@@ -35,7 +35,7 @@ func (h *Handler) Ready(c *gin.Context) {
 	report := h.svc.Ready(c.Request.Context())
 
 	status := http.StatusOK
-	if report.Status == StatusDown {
+	if report.Status != StatusUp {
 		status = http.StatusServiceUnavailable
 	}
 

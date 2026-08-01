@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -12,13 +13,15 @@ type Checker interface {
 }
 
 const (
-	StatusUp   = "up"
-	StatusDown = "down"
+	StatusUp       = "up"
+	StatusDown     = "down"
+	StatusDraining = "draining"
 )
 
 type Service struct {
 	checkers []Checker
 	timeout  time.Duration
+	draining atomic.Bool
 }
 
 func NewService(checkers ...Checker) *Service {
@@ -33,8 +36,11 @@ func (s *Service) Live() Report {
 }
 
 func (s *Service) Ready(ctx context.Context) Report {
-	results := make([]Result, len(s.checkers))
+	if s.draining.Load() {
+		return Report{Status: StatusDraining}
+	}
 
+	results := make([]Result, len(s.checkers))
 	var wg sync.WaitGroup
 	for i, c := range s.checkers {
 		wg.Add(1)
@@ -54,6 +60,8 @@ func (s *Service) Ready(ctx context.Context) Report {
 	}
 	return report
 }
+
+func (s *Service) Drain() { s.draining.Store(true) }
 
 func (s *Service) check(ctx context.Context, c Checker) Result {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)

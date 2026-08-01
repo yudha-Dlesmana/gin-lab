@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/bind"
 	"gin-boilerplate/internal/http/router"
 
@@ -17,6 +18,7 @@ import (
 type App struct {
 	server  *http.Server
 	closers []func() error
+	health  *health.Service
 }
 
 func New(ctx context.Context, cfg config.Config) (*App, error) {
@@ -34,6 +36,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 
 	mod := buildModules(conns, cfg)
+	a.health = mod.health
 
 	engine := router.New(router.Options{
 		Config: cfg.App,
