@@ -110,8 +110,6 @@ func TestDSNEscapesSpecialCharacters(t *testing.T) {
 	}
 }
 
-// setRequiredEnv fills the fields that have no default, so Load reaches the
-// HTTP section instead of failing on Postgres/MinIO credentials.
 func setRequiredEnv(t *testing.T) {
 	t.Helper()
 
@@ -121,8 +119,6 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("MINIO_SECRET_KEY", secretValue)
 }
 
-// The HTTP defaults must be durations, not raw numbers: viper reads an int
-// default as nanoseconds, which would make every timeout ~15ns.
 func TestLoadAppliesHTTPDefaults(t *testing.T) {
 	setRequiredEnv(t)
 
@@ -170,8 +166,6 @@ func TestLoadReadsHTTPTimeoutsFromEnv(t *testing.T) {
 	}
 }
 
-// WriteTimeout starts counting once the headers are read, so it also covers
-// reading the body. A value below ReadTimeout kills slow but valid uploads.
 func TestLoadRejectsInvalidHTTPTimeouts(t *testing.T) {
 	tests := map[string]struct {
 		key   string

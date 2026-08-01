@@ -30,10 +30,10 @@ type AppConfig struct {
 	Port string `mapstructure:"PORT" validate:"required,numeric"`
 }
 type HttpConfig struct {
-	ReadHeaderTimeout time.Duration `mapstructure:"HTTP_READ_HEADER_TIMEOUT" validate:"required,gte=1s,ltefield=ReadTimeout"`
-	ReadTimeout       time.Duration `mapstructure:"HTTP_READ_TIMEOUT" validate:"required,gte=1s"`
-	WriteTimeout      time.Duration `mapstructure:"HTTP_WRITE_TIMEOUT" validate:"required,gte=1s,gtefield=ReadTimeout"`
-	IdleTimeout       time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT" validate:"required,gte=1s"`
+	ReadHeaderTimeout time.Duration `mapstructure:"HTTP_READ_HEADER_TIMEOUT" validate:"required,gtedur=1s,ltefield=ReadTimeout"`
+	ReadTimeout       time.Duration `mapstructure:"HTTP_READ_TIMEOUT" validate:"required,gtedur=1s"`
+	WriteTimeout      time.Duration `mapstructure:"HTTP_WRITE_TIMEOUT" validate:"required,gtedur=1s,gtefield=ReadTimeout"`
+	IdleTimeout       time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT" validate:"required,gtedur=1s"`
 	MaxHeaderBytes    int           `mapstructure:"HTTP_MAX_HEADER_BYTES" validate:"required,gte=4096"`
 }
 
@@ -53,7 +53,7 @@ type PostgresConfig struct {
 	SSLMode               string        `mapstructure:"POSTGRES_SSL_MODE" validate:"required,oneof=disable require verify-ca verify-full"`
 	MaxOpenConnections    int           `mapstructure:"POSTGRES_MAX_OPEN_CONNECTIONS" validate:"gte=1"`
 	MaxIdleConnections    int           `mapstructure:"POSTGRES_MAX_IDLE_CONNECTIONS" validate:"gte=0,ltefield=MaxOpenConnections"`
-	ConnectionMaxLifeTime time.Duration `mapstructure:"POSTGRES_CONNECTION_MAX_LIFETIME" validate:"gte=1s"`
+	ConnectionMaxLifeTime time.Duration `mapstructure:"POSTGRES_CONNECTION_MAX_LIFETIME" validate:"gtedur=1s"`
 }
 
 type RedisConfig struct {

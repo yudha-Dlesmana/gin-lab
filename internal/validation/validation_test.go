@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -114,6 +115,90 @@ func TestNewTranslatesMessage(t *testing.T) {
 	}
 	if !strings.Contains(msg, "email") {
 		t.Errorf("message = %q, want it to name the email field", msg)
+	}
+}
+
+func TestDurationRulesCompare(t *testing.T) {
+	type min struct {
+		D time.Duration `json:"timeout" validate:"gtedur=1s"`
+	}
+	type max struct {
+		D time.Duration `json:"timeout" validate:"ltedur=1s"`
+	}
+
+	tests := []struct {
+		name  string
+		input any
+		valid bool
+	}{
+		{"gtedur accepts a larger value", min{D: 2 * time.Second}, true},
+		{"gtedur accepts the boundary", min{D: time.Second}, true},
+		{"gtedur rejects a smaller value", min{D: 500 * time.Millisecond}, false},
+		{"ltedur accepts a smaller value", max{D: 500 * time.Millisecond}, true},
+		{"ltedur accepts the boundary", max{D: time.Second}, true},
+		{"ltedur rejects a larger value", max{D: 2 * time.Second}, false},
+	}
+
+	v, _, err := New("json")
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := v.Struct(tt.input) == nil; got != tt.valid {
+				t.Errorf("v.Struct(%+v) valid = %t, want %t", tt.input, got, tt.valid)
+			}
+		})
+	}
+}
+
+func TestDurationRulesTranslateMessage(t *testing.T) {
+	v, trans, err := New("json")
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	req := struct {
+		D time.Duration `json:"timeout" validate:"gtedur=1s"`
+	}{D: time.Millisecond}
+
+	msg := firstFieldError(t, v, req).Translate(trans)
+
+	if strings.Contains(msg, "Key:") {
+		t.Errorf("message is untranslated validator text: %q", msg)
+	}
+	for _, want := range []string{"timeout", "1s"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message = %q, want it to contain %q", msg, want)
+		}
+	}
+}
+
+func TestDurationRulesPanicOnMisuse(t *testing.T) {
+	tests := map[string]any{
+		"field is not a duration": struct {
+			N int `json:"n" validate:"gtedur=1s"`
+		}{N: 5},
+		"parameter is not a duration": struct {
+			D time.Duration `json:"timeout" validate:"gtedur=nope"`
+		}{D: time.Second},
+	}
+
+	for name, input := range tests {
+		t.Run(name, func(t *testing.T) {
+			v, _, err := New("json")
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+
+			defer func() {
+				if recover() == nil {
+					t.Error("v.Struct() did not panic, want a panic on a misused tag")
+				}
+			}()
+			_ = v.Struct(input)
+		})
 	}
 }
 
