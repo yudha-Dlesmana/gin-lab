@@ -6,7 +6,7 @@ NETWORK := infra_infra
 STOP_GRACE := 35
 
 image:			## Build the container image
-				docker build -t $(IMAGE):$(TAG) .
+				docker build --build-arg VERSION=$(TAG) -t $(IMAGE):$(TAG) .
 
 image-run:		## Run the image on the shared infra network
 				docker run --rm --name $(IMAGE) -p $(PORT):$(PORT) \

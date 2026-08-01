@@ -13,6 +13,7 @@ import (
 )
 
 const secretValue = "not-a-real-secret"
+const version = "dev"
 
 func TestSecretRedactedByFmt(t *testing.T) {
 	s := Secret(secretValue)
@@ -122,7 +123,7 @@ func setRequiredEnv(t *testing.T) {
 func TestLoadAppliesHTTPDefaults(t *testing.T) {
 	setRequiredEnv(t)
 
-	cfg, err := Load()
+	cfg, err := Load(version)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -153,7 +154,7 @@ func TestLoadReadsHTTPTimeoutsFromEnv(t *testing.T) {
 	t.Setenv("HTTP_READ_TIMEOUT", "30s")
 	t.Setenv("HTTP_WRITE_TIMEOUT", "45s")
 
-	cfg, err := Load()
+	cfg, err := Load(version)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -182,7 +183,7 @@ func TestLoadRejectsInvalidHTTPTimeouts(t *testing.T) {
 			setRequiredEnv(t)
 			t.Setenv(tt.key, tt.value)
 
-			if _, err := Load(); err == nil {
+			if _, err := Load(version); err == nil {
 				t.Errorf("Load() = nil, want error for %s=%s", tt.key, tt.value)
 			}
 		})

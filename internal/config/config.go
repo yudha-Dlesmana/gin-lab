@@ -27,8 +27,10 @@ type Config struct {
 }
 
 type AppConfig struct {
-	Env  string `mapstructure:"ENV" validate:"required,oneof=development production"`
-	Port string `mapstructure:"PORT" validate:"required,numeric"`
+	Name    string `mapstructure:"SERVICE_NAME" validate:"required"`
+	Version string `validate:"required"`
+	Env     string `mapstructure:"ENV" validate:"required,oneof=development production"`
+	Port    string `mapstructure:"PORT" validate:"required,numeric"`
 }
 type HttpConfig struct {
 	ReadHeaderTimeout time.Duration `mapstructure:"HTTP_READ_HEADER_TIMEOUT" validate:"required,gtedur=1s,ltefield=ReadTimeout"`
@@ -123,7 +125,7 @@ func (c Config) validate(v *validator.Validate, trans ut.Translator) error {
 	return fmt.Errorf("\n%s", strings.Join(msgs, "\n"))
 }
 
-func Load() (Config, error) {
+func Load(version string) (Config, error) {
 	vi := viper.New()
 
 	vi.SetConfigFile(".env")
@@ -138,7 +140,7 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-
+	vi.SetDefault("SERVICE_NAME", "gin-boilerplate")
 	vi.SetDefault("ENV", "development")
 	vi.SetDefault("PORT", "8080")
 
@@ -169,8 +171,10 @@ func Load() (Config, error) {
 
 	cfg := Config{
 		App: AppConfig{
-			Env:  vi.GetString("ENV"),
-			Port: vi.GetString("PORT"),
+			Name:    vi.GetString("SERVICE_NAME"),
+			Version: version,
+			Env:     vi.GetString("ENV"),
+			Port:    vi.GetString("PORT"),
 		},
 		Http: HttpConfig{
 			ReadHeaderTimeout: vi.GetDuration("HTTP_READ_HEADER_TIMEOUT"),

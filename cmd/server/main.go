@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+var version = "dev"
+
 // @title						Gin Boilerplate API
 // @version						0.1
 // @description					...
@@ -28,7 +30,7 @@ func main() {
 }
 
 func run() error {
-	cfg, err := config.Load()
+	cfg, err := config.Load(version)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
@@ -81,5 +83,8 @@ func setupLogger(cfg config.AppConfig) {
 		handler = slog.NewJSONHandler(os.Stdout, opts)
 	}
 
-	slog.SetDefault(slog.New(handler))
+	slog.SetDefault(slog.New(handler).With(
+		slog.String("service", cfg.Name),
+		slog.String("version", cfg.Version),
+	))
 }
