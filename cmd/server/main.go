@@ -55,6 +55,7 @@ func run() error {
 	}()
 
 	slog.Info("listening", slog.String("addr", cfg.App.Addr()))
+	slog.Info("listening", slog.String("admin_addr", cfg.App.AdminAddr()))
 
 	var runErr error
 	select {

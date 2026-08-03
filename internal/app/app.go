@@ -19,6 +19,7 @@ import (
 
 type App struct {
 	server     *http.Server
+	admin      *http.Server
 	closers    []func() error
 	health     *health.Service
 	drainDelay time.Duration
@@ -44,25 +45,40 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 
 	engine := router.New(router.Options{
 		Config: cfg.App,
-		System: mod.system,
 		API:    mod.api,
 	})
+	engineAdmin := router.NewAdmin(mod.admin)
 
-	a.server = &http.Server{
-		Addr:              cfg.App.Addr(),
-		Handler:           engine,
-		ReadHeaderTimeout: cfg.Http.ReadHeaderTimeout,
-		ReadTimeout:       cfg.Http.ReadTimeout,
-		WriteTimeout:      cfg.Http.WriteTimeout,
-		IdleTimeout:       cfg.Http.IdleTimeout,
-		MaxHeaderBytes:    cfg.Http.MaxHeaderBytes,
-	}
+	a.server = newServer(cfg.App.Addr(), engine, cfg.Http)
+	a.admin = newServer(cfg.App.AdminAddr(), engineAdmin, cfg.Http)
 
 	return a, nil
 }
 
+func newServer(addr string, h http.Handler, cfg config.HttpConfig) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
+		ReadTimeout:       cfg.ReadTimeout,
+		WriteTimeout:      cfg.WriteTimeout,
+		IdleTimeout:       cfg.IdleTimeout,
+		MaxHeaderBytes:    cfg.MaxHeaderBytes,
+	}
+}
+
+func serve(s *http.Server) error {
+	if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
 func (a *App) Run() error {
-	return a.server.ListenAndServe()
+	errc := make(chan error, 2)
+	go func() { errc <- serve(a.admin) }()
+	go func() { errc <- serve(a.server) }()
+	return <-errc
 }
 
 func (a *App) drain(ctx context.Context) {
@@ -85,10 +101,13 @@ func (a *App) drain(ctx context.Context) {
 func (a *App) Shutdown(ctx context.Context) error {
 	a.drain(ctx)
 
-	if err := a.server.Shutdown(ctx); err != nil {
-		return err
+	errs := []error{a.server.Shutdown(ctx)}
+
+	if a.admin != nil {
+		errs = append(errs, a.admin.Shutdown(ctx))
 	}
-	return a.closeAll()
+	errs = append(errs, a.closeAll())
+	return errors.Join(errs...)
 }
 
 func (a *App) abort(err error) error {

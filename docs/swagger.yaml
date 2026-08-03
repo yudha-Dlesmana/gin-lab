@@ -1,60 +1,9 @@
 basePath: /
-definitions:
-  health.Report:
-    properties:
-      checks:
-        items:
-          $ref: '#/definitions/health.Result'
-        type: array
-      status:
-        type: string
-    type: object
-  health.Result:
-    properties:
-      error:
-        type: string
-      latency_ms:
-        type: integer
-      name:
-        type: string
-      status:
-        type: string
-    type: object
 host: localhost:4000
 info:
   contact: {}
   description: '...'
   title: Gin Boilerplate API
   version: "0.1"
-paths:
-  /health/live:
-    get:
-      description: '...'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/health.Report'
-      summary: Liveness probe
-      tags:
-      - health
-  /health/ready:
-    get:
-      description: Check Postgres/Redis/Minio paralel. timeout 2s per checker
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/health.Report'
-        "503":
-          description: Service Unavailable
-          schema:
-            $ref: '#/definitions/health.Report'
-      summary: Readiness probe
-      tags:
-      - health
+paths: {}
 swagger: "2.0"

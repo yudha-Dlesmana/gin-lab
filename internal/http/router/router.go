@@ -17,7 +17,6 @@ const apiBasePath = "/api/v1"
 
 type Options struct {
 	Config config.AppConfig
-	System []Registrar
 	API    []Registrar
 }
 
@@ -26,13 +25,12 @@ func New(opts Options) *gin.Engine {
 	_ = engine.SetTrustedProxies(nil)
 
 	engine.Use(
-		middleware.Logger("/health/live", "/health/ready"),
+		middleware.Logger(),
 		middleware.Recovery(),
 		middleware.RequestID(),
 	)
 
 	seen := make(map[string]struct{})
-	mount(engine.Group("/"), opts.System, seen)
 	mount(engine.Group(apiBasePath), opts.API, seen)
 
 	if opts.Config.IsDevelopment() {
@@ -45,6 +43,15 @@ func New(opts Options) *gin.Engine {
 		)
 	}
 
+	return engine
+}
+
+func NewAdmin(mods []Registrar) *gin.Engine {
+	engine := gin.New()
+	_ = engine.SetTrustedProxies(nil)
+	engine.Use(middleware.Recovery())
+
+	mount(engine.Group("/"), mods, make(map[string]struct{}))
 	return engine
 }
 

@@ -7,7 +7,7 @@ import (
 )
 
 type modules struct {
-	system []router.Registrar
+	admin  []router.Registrar
 	api    []router.Registrar
 	health *health.Service
 }
@@ -19,7 +19,7 @@ func buildModules(c *connections, cfg config.Config) modules {
 		health.NewMinioChecker(c.minio, cfg.Minio.Bucket),
 	)
 	return modules{
-		system: []router.Registrar{
+		admin: []router.Registrar{
 			health.NewHandler(healthSvc),
 		},
 		api: []router.Registrar{

@@ -3,12 +3,85 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
 
+	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/health"
 )
+
+// app.New needs live Postgres, Redis and MinIO, so nothing here reaches the
+// server it assembles. Swapping ReadTimeout and WriteTimeout would compile,
+// pass every other test, and only show up as requests cut off mid-body in
+// production. Hence four distinct durations: equal values would let a swap
+// through unnoticed.
+func TestNewServerCarriesEveryHTTPSetting(t *testing.T) {
+	cfg := config.HttpConfig{
+		ReadHeaderTimeout: 1 * time.Second,
+		ReadTimeout:       2 * time.Second,
+		WriteTimeout:      3 * time.Second,
+		IdleTimeout:       4 * time.Second,
+		MaxHeaderBytes:    4096,
+	}
+	handler := http.NewServeMux()
+
+	srv := newServer(":9999", handler, cfg)
+
+	if srv.Addr != ":9999" {
+		t.Errorf("Addr = %q, want %q", srv.Addr, ":9999")
+	}
+	if srv.Handler != handler {
+		t.Error("Handler is not the one that was passed in")
+	}
+
+	for name, got := range map[string]time.Duration{
+		"ReadHeaderTimeout": srv.ReadHeaderTimeout,
+		"ReadTimeout":       srv.ReadTimeout,
+		"WriteTimeout":      srv.WriteTimeout,
+		"IdleTimeout":       srv.IdleTimeout,
+	} {
+		want := map[string]time.Duration{
+			"ReadHeaderTimeout": cfg.ReadHeaderTimeout,
+			"ReadTimeout":       cfg.ReadTimeout,
+			"WriteTimeout":      cfg.WriteTimeout,
+			"IdleTimeout":       cfg.IdleTimeout,
+		}[name]
+
+		if got != want {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
+	}
+	if srv.MaxHeaderBytes != cfg.MaxHeaderBytes {
+		t.Errorf("MaxHeaderBytes = %d, want %d", srv.MaxHeaderBytes, cfg.MaxHeaderBytes)
+	}
+}
+
+// Zero here is not a harmless default: a server with no ReadTimeout keeps a
+// slow-loris connection open forever. The config layer forbids it with
+// gtedur=1s, and this pins the other half of that promise, that the value
+// actually reaches the server.
+func TestNewServerLeavesNoTimeoutUnset(t *testing.T) {
+	srv := newServer(":0", http.NewServeMux(), config.HttpConfig{
+		ReadHeaderTimeout: time.Second,
+		ReadTimeout:       time.Second,
+		WriteTimeout:      time.Second,
+		IdleTimeout:       time.Second,
+		MaxHeaderBytes:    4096,
+	})
+
+	for name, got := range map[string]time.Duration{
+		"ReadHeaderTimeout": srv.ReadHeaderTimeout,
+		"ReadTimeout":       srv.ReadTimeout,
+		"WriteTimeout":      srv.WriteTimeout,
+		"IdleTimeout":       srv.IdleTimeout,
+	} {
+		if got == 0 {
+			t.Errorf("%s is zero: the field is never assigned", name)
+		}
+	}
+}
 
 func TestCloseAllRunsInReverseOrder(t *testing.T) {
 	var order []string

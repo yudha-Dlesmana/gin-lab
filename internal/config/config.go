@@ -27,10 +27,11 @@ type Config struct {
 }
 
 type AppConfig struct {
-	Name    string `mapstructure:"SERVICE_NAME" validate:"required"`
-	Version string `validate:"required"`
-	Env     string `mapstructure:"ENV" validate:"required,oneof=development production"`
-	Port    string `mapstructure:"PORT" validate:"required,numeric"`
+	Name      string `mapstructure:"SERVICE_NAME" validate:"required"`
+	Version   string `validate:"required"`
+	Env       string `mapstructure:"ENV" validate:"required,oneof=development production"`
+	Port      string `mapstructure:"PORT" validate:"required,numeric"`
+	AdminPort string `mapstructure:"ADMIN_PORT" validate:"required,numeric,nefield=Port"`
 }
 type HttpConfig struct {
 	ReadHeaderTimeout time.Duration `mapstructure:"HTTP_READ_HEADER_TIMEOUT" validate:"required,gtedur=1s,ltefield=ReadTimeout"`
@@ -81,6 +82,9 @@ type MinioConfig struct {
 
 func (c AppConfig) Addr() string {
 	return ":" + c.Port
+}
+func (c AppConfig) AdminAddr() string {
+	return ":" + c.AdminPort
 }
 func (c AppConfig) IsProduction() bool  { return c.Env == "production" }
 func (c AppConfig) IsDevelopment() bool { return c.Env == "development" }
@@ -143,6 +147,7 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("SERVICE_NAME", "gin-boilerplate")
 	vi.SetDefault("ENV", "development")
 	vi.SetDefault("PORT", "8080")
+	vi.SetDefault("ADMIN_PORT", "8081")
 
 	vi.SetDefault("HTTP_READ_HEADER_TIMEOUT", "5s")
 	vi.SetDefault("HTTP_READ_TIMEOUT", "15s")
@@ -171,10 +176,11 @@ func Load(version string) (Config, error) {
 
 	cfg := Config{
 		App: AppConfig{
-			Name:    vi.GetString("SERVICE_NAME"),
-			Version: version,
-			Env:     vi.GetString("ENV"),
-			Port:    vi.GetString("PORT"),
+			Name:      vi.GetString("SERVICE_NAME"),
+			Version:   version,
+			Env:       vi.GetString("ENV"),
+			Port:      vi.GetString("PORT"),
+			AdminPort: vi.GetString("ADMIN_PORT"),
 		},
 		Http: HttpConfig{
 			ReadHeaderTimeout: vi.GetDuration("HTTP_READ_HEADER_TIMEOUT"),
