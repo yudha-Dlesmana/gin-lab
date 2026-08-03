@@ -9,7 +9,9 @@ image:			## Build the container image
 				docker build --build-arg VERSION=$(TAG) -t $(IMAGE):$(TAG) .
 
 image-run:		## Run the image on the shared infra network
-				docker run --rm --name $(IMAGE) -p $(PORT):$(PORT) \
+				docker run --rm --name $(IMAGE) \
+					-p $(PORT):$(PORT) \
+					-p 127.0.0.1:$(ADMIN_PORT):$(ADMIN_PORT) \
 					--network $(NETWORK) \
 					--env-file .env \
 					-e POSTGRES_HOST=postgres -e POSTGRES_PORT=5432 \

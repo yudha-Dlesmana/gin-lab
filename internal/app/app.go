@@ -64,6 +64,7 @@ func newServer(addr string, h http.Handler, cfg config.HttpConfig) *http.Server 
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
 		MaxHeaderBytes:    cfg.MaxHeaderBytes,
+		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
 	}
 }
 
@@ -99,6 +100,7 @@ func (a *App) drain(ctx context.Context) {
 }
 
 func (a *App) Shutdown(ctx context.Context) error {
+	start := time.Now()
 	a.drain(ctx)
 
 	errs := []error{a.server.Shutdown(ctx)}
@@ -107,7 +109,13 @@ func (a *App) Shutdown(ctx context.Context) error {
 		errs = append(errs, a.admin.Shutdown(ctx))
 	}
 	errs = append(errs, a.closeAll())
-	return errors.Join(errs...)
+
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	slog.Info("stopped", slog.String("took", time.Since(start).String()))
+
+	return nil
 }
 
 func (a *App) abort(err error) error {

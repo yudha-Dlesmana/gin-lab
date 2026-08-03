@@ -17,5 +17,5 @@ RUN apk add --no-cache ca-certificates \
   && adduser -D -u 10001 app
 USER 10001:10001
 COPY --from=build /out/server /server
-EXPOSE 4000
+EXPOSE 4000 4001
 ENTRYPOINT ["/server"]
