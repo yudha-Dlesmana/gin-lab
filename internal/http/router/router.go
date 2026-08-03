@@ -5,6 +5,7 @@ import (
 	_ "gin-boilerplate/docs"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/metrics"
 	"net/http"
 
 	swaggerFiles "github.com/swaggo/files"
@@ -16,19 +17,22 @@ import (
 const apiBasePath = "/api/v1"
 
 type Options struct {
-	Config config.AppConfig
-	API    []Registrar
+	Config  config.AppConfig
+	API     []Registrar
+	Metrics *metrics.Metrics
 }
 
 func New(opts Options) *gin.Engine {
 	engine := gin.New()
 	_ = engine.SetTrustedProxies(nil)
 
-	engine.Use(
-		middleware.Logger(),
-		middleware.Recovery(),
-		middleware.RequestID(),
-	)
+	mw := []gin.HandlerFunc{middleware.Logger()}
+	if opts.Metrics != nil {
+		mw = append(mw, opts.Metrics.Middleware())
+	}
+	mw = append(mw, middleware.Recovery(), middleware.RequestID())
+
+	engine.Use(mw...)
 
 	seen := make(map[string]struct{})
 	mount(engine.Group(apiBasePath), opts.API, seen)

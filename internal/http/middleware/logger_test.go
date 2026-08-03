@@ -68,21 +68,6 @@ func TestLoggerRecordsRequest(t *testing.T) {
 	}
 }
 
-func TestLoggerSkipsConfiguredPaths(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	logs := useCapture(t)
-
-	engine := gin.New()
-	engine.Use(Logger("/health/live"))
-	engine.GET("/health/live", func(c *gin.Context) { c.Status(http.StatusOK) })
-
-	engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/health/live", nil))
-
-	if len(logs.records) != 0 {
-		t.Errorf("len(records) = %d, want 0 for a skipped path", len(logs.records))
-	}
-}
-
 func TestLoggerLevelForServerError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	logs := useCapture(t)

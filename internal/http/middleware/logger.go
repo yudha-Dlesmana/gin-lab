@@ -10,11 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func Logger(skipPaths ...string) gin.HandlerFunc {
-	skip := make(map[string]struct{}, len(skipPaths))
-	for _, p := range skipPaths {
-		skip[p] = struct{}{}
-	}
+func Logger() gin.HandlerFunc {
 
 	return func(gctx *gin.Context) {
 		start := time.Now()
@@ -24,10 +20,6 @@ func Logger(skipPaths ...string) gin.HandlerFunc {
 		query := gctx.Request.URL.RawQuery
 
 		defer func() {
-			if _, skipped := skip[path]; skipped {
-				return
-			}
-
 			status := gctx.Writer.Status()
 			ctx := gctx.Request.Context()
 

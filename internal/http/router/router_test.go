@@ -2,6 +2,7 @@ package router
 
 import (
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/metrics"
 	"io"
 	"log/slog"
 	"net/http"
@@ -144,5 +145,108 @@ func TestAdminEngineRecoversPanics(t *testing.T) {
 
 	if got := statusFor(t, admin, "/boom/ping"); got != http.StatusInternalServerError {
 		t.Errorf("GET /boom/ping = %d, want %d", got, http.StatusInternalServerError)
+	}
+}
+
+func scrape(t *testing.T, admin *gin.Engine) string {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	admin.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /metrics = %d, want %d", rec.Code, http.StatusOK)
+	}
+
+	return rec.Body.String()
+}
+
+// The registry is one object shared by two engines: the recorder on the public
+// one, the exposition on the admin one. A field that is carried but never used
+// would leave every test above green and every dashboard empty
+func TestPublicTrafficReachesTheRegistry(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	silenceLogs(t)
+
+	m := metrics.New()
+	public := New(Options{
+		Config:  config.AppConfig{Env: "production"},
+		API:     []Registrar{fakeModule{prefix: "/thing"}},
+		Metrics: m,
+	})
+	admin := NewAdmin([]Registrar{metrics.NewHandler(m)})
+
+	if got := statusFor(t, public, "/api/v1/thing/ping"); got != http.StatusOK {
+		t.Fatalf("GET /api/v1/thing/ping = %d, want %d", got, http.StatusOK)
+	}
+
+	if body := scrape(t, admin); !strings.Contains(body, `path="/api/v1/thing/ping"`) {
+		t.Error("public traffic never reached the registry: Options.Metrics is carried but unused")
+	}
+}
+
+// What is measured is business traffic. Counting the scrape and the probes
+// would put the admin engine's own latency in the same histogram as the API's,
+// and Prometheus scraping itself is a series that only ever describes
+// Prometheus
+func TestAdminTrafficIsNeverRecorded(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	silenceLogs(t)
+
+	m := metrics.New()
+	admin := NewAdmin([]Registrar{
+		metrics.NewHandler(m),
+		fakeModule{prefix: "/health"},
+	})
+
+	if got := statusFor(t, admin, "/health/ping"); got != http.StatusOK {
+		t.Fatalf("GET /health/ping = %d, want %d", got, http.StatusOK)
+	}
+	scrape(t, admin)
+
+	// the second scrape is the one that could show the first
+	body := scrape(t, admin)
+	for _, unwanted := range []string{`path="/metrics"`, `path="/health/ping"`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("admin traffic was recorded as %s", unwanted)
+		}
+	}
+}
+
+// NewAdmin takes no options at all, so mounting the recorder there is a
+// compile error rather than something review has to catch — the same reason
+// Options.System was deleted instead of left empty. All a test can add is that
+// the public engine gained exactly one middleware and the admin engine none
+func TestTheRecorderReachesOnlyThePublicEngine(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	silenceLogs(t)
+
+	plain := New(Options{Config: config.AppConfig{Env: "production"}})
+	instrumented := New(Options{
+		Config:  config.AppConfig{Env: "production"},
+		Metrics: metrics.New(),
+	})
+
+	if len(instrumented.Handlers) != len(plain.Handlers)+1 {
+		t.Errorf("public middleware = %d with metrics, %d without, want exactly one more",
+			len(instrumented.Handlers), len(plain.Handlers))
+	}
+	if got := len(NewAdmin(nil).Handlers); got != 1 {
+		t.Errorf("admin middleware = %d, want 1 (Recovery alone)", got)
+	}
+}
+
+// Every other test in this file builds a router without metrics. Nil has to
+// stay a working router, or the package cannot be constructed in isolation
+func TestNilMetricsLeavesTheRouterUsable(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	silenceLogs(t)
+
+	engine := New(Options{
+		Config: config.AppConfig{Env: "production"},
+		API:    []Registrar{fakeModule{prefix: "/thing"}},
+	})
+
+	if got := statusFor(t, engine, "/api/v1/thing/ping"); got != http.StatusOK {
+		t.Errorf("GET /api/v1/thing/ping = %d, want %d", got, http.StatusOK)
 	}
 }

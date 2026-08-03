@@ -44,8 +44,9 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	a.drainDelay = cfg.Shutdown.DrainDelay
 
 	engine := router.New(router.Options{
-		Config: cfg.App,
-		API:    mod.api,
+		Config:  cfg.App,
+		API:     mod.api,
+		Metrics: mod.metrics,
 	})
 	engineAdmin := router.NewAdmin(mod.admin)
 

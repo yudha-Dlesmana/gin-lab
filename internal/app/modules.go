@@ -4,12 +4,14 @@ import (
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/router"
+	"gin-boilerplate/internal/metrics"
 )
 
 type modules struct {
-	admin  []router.Registrar
-	api    []router.Registrar
-	health *health.Service
+	admin   []router.Registrar
+	api     []router.Registrar
+	health  *health.Service
+	metrics *metrics.Metrics
 }
 
 func buildModules(c *connections, cfg config.Config) modules {
@@ -18,13 +20,17 @@ func buildModules(c *connections, cfg config.Config) modules {
 		health.NewRedisChecker(c.redis),
 		health.NewMinioChecker(c.minio, cfg.Minio.Bucket),
 	)
+	metricSvc := metrics.New()
+
 	return modules{
 		admin: []router.Registrar{
 			health.NewHandler(healthSvc),
+			metrics.NewHandler(metricSvc),
 		},
 		api: []router.Registrar{
 			// business modules
 		},
-		health: healthSvc,
+		health:  healthSvc,
+		metrics: metricSvc,
 	}
 }
