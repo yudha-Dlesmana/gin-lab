@@ -88,7 +88,7 @@ func (a *App) drain(ctx context.Context) {
 	if a.drainDelay <= 0 {
 		return
 	}
-	slog.Info("draining", slog.Duration("delay", a.drainDelay))
+	slog.Info("draining", slog.String("delay", a.drainDelay.String()))
 
 	t := time.NewTimer(a.drainDelay)
 	defer t.Stop()

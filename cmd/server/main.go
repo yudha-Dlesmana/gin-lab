@@ -2,16 +2,15 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"gin-boilerplate/internal/app"
-	"gin-boilerplate/internal/config"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"gin-boilerplate/internal/app"
+	"gin-boilerplate/internal/config"
 )
 
 var version = "dev"
@@ -49,13 +48,15 @@ func run() error {
 
 	srvErr := make(chan error, 1)
 	go func() {
-		if err := a.Run(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := a.Run(); err != nil {
 			srvErr <- err
 		}
 	}()
 
-	slog.Info("listening", slog.String("addr", cfg.App.Addr()))
-	slog.Info("listening", slog.String("admin_addr", cfg.App.AdminAddr()))
+	slog.Info("listening",
+		slog.String("addr", cfg.App.Addr()),
+		slog.String("admin_addr", cfg.App.AdminAddr()),
+	)
 
 	var runErr error
 	select {
