@@ -13,6 +13,7 @@ import (
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/bind"
 	"gin-boilerplate/internal/http/router"
+	"gin-boilerplate/internal/tracing"
 
 	"github.com/gin-gonic/gin"
 )
@@ -33,6 +34,17 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	if err := bind.Setup(); err != nil {
 		return nil, a.abort(fmt.Errorf("setup validation: %w", err))
 	}
+
+	shutdownTracing, err := tracing.Setup(ctx, cfg.Tracing, cfg.App)
+	if err != nil {
+		return nil, a.abort(fmt.Errorf("setup tracing: %w", err))
+	}
+	a.closers = append(a.closers, func() error {
+		flushCtx, cancel := context.WithTimeout(context.Background(), cfg.Shutdown.Timeout)
+		defer cancel()
+
+		return shutdownTracing(flushCtx)
+	})
 
 	conns, err := a.connect(ctx, cfg)
 	if err != nil {

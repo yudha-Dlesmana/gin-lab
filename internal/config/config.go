@@ -21,6 +21,7 @@ type Config struct {
 	App      AppConfig
 	Http     HttpConfig
 	Shutdown ShutdownConfig
+	Tracing  TracingConfig
 	Postgres PostgresConfig
 	Redis    RedisConfig
 	Minio    MinioConfig
@@ -44,6 +45,12 @@ type HttpConfig struct {
 type ShutdownConfig struct {
 	DrainDelay time.Duration `mapstructure:"SHUTDOWN_DRAIN_DELAY" validate:"gtedur=0s,ltefield=Timeout"`
 	Timeout    time.Duration `mapstructure:"SHUTDOWN_TIMEOUT" validate:"required,gtedur=1s"`
+}
+
+type TracingConfig struct {
+	Enabled     bool    `mapstructure:"TRACING_ENABLED"`
+	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required_if=Enabled true,omitempty,http_url"`
+	SampleRatio float64 `mapstructure:"TRACING_SAMPLE_RATIO" validate:"gte=0,lte=1"`
 }
 
 type Secret string
@@ -158,6 +165,10 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("SHUTDOWN_DRAIN_DELAY", "5s")
 	vi.SetDefault("SHUTDOWN_TIMEOUT", "30s")
 
+	vi.SetDefault("TRACING_ENABLED", false)
+	vi.SetDefault("TRACING_ENDPOINT", "http://localhost:4318")
+	vi.SetDefault("TRACING_SAMPLE_RATIO", 1.0)
+
 	vi.SetDefault("POSTGRES_HOST", "localhost")
 	vi.SetDefault("POSTGRES_PORT", "5432")
 	vi.SetDefault("POSTGRES_NAME", "boilerplate")
@@ -192,6 +203,11 @@ func Load(version string) (Config, error) {
 		Shutdown: ShutdownConfig{
 			DrainDelay: vi.GetDuration("SHUTDOWN_DRAIN_DELAY"),
 			Timeout:    vi.GetDuration("SHUTDOWN_TIMEOUT"),
+		},
+		Tracing: TracingConfig{
+			Enabled:     vi.GetBool("TRACING_ENABLED"),
+			Endpoint:    vi.GetString("TRACING_ENDPOINT"),
+			SampleRatio: vi.GetFloat64("TRACING_SAMPLE_RATIO"),
 		},
 		Postgres: PostgresConfig{
 			Host:                  vi.GetString("POSTGRES_HOST"),

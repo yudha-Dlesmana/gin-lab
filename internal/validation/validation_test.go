@@ -214,3 +214,61 @@ func TestNewReturnsConfiguredValidator(t *testing.T) {
 		t.Error("translator is nil")
 	}
 }
+
+// http_url is built into validator, so nothing here registers a rule — only the
+// message is ours. The tag is used instead of url because url accepts
+// "tempo:4318": url.Parse reads it as scheme "tempo" with opaque "4318", which
+// is a valid URL and a useless endpoint
+func TestHTTPURLRejectsEverythingWithoutAnHTTPScheme(t *testing.T) {
+	v, _, err := New("mapstructure")
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	tests := map[string]bool{
+		"http://tempo:4318":  true,
+		"https://tempo:4318": true,
+		"tempo:4318":         false,
+		"127.0.0.1:4318":     false,
+		"ftp://tempo:4318":   false,
+		"http://":            false,
+		"not a url":          false,
+	}
+
+	for endpoint, valid := range tests {
+		t.Run(endpoint, func(t *testing.T) {
+			req := struct {
+				E string `mapstructure:"TRACING_ENDPOINT" validate:"http_url"`
+			}{E: endpoint}
+
+			if got := v.Struct(req) == nil; got != valid {
+				t.Errorf("v.Struct(%q) valid = %t, want %t", endpoint, got, valid)
+			}
+		})
+	}
+}
+
+func TestHTTPURLTranslatesMessage(t *testing.T) {
+	v, trans, err := New("mapstructure")
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+
+	req := struct {
+		E string `mapstructure:"TRACING_ENDPOINT" validate:"http_url"`
+	}{E: "tempo:4318"}
+
+	msg := firstFieldError(t, v, req).Translate(trans)
+
+	if strings.Contains(msg, "Key:") {
+		t.Errorf("message is untranslated validator text: %q", msg)
+	}
+	if !strings.Contains(msg, "TRACING_ENDPOINT") {
+		t.Errorf("message = %q, want it to name the field", msg)
+	}
+	for _, want := range []string{"http", "https"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message = %q, want it to say which schemes are accepted (%q missing)", msg, want)
+		}
+	}
+}

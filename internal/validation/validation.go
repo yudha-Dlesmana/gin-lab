@@ -44,6 +44,9 @@ func Configure(v *validator.Validate, tagName string) (ut.Translator, error) {
 	if err := registerDuration(v, trans); err != nil {
 		return nil, err
 	}
+	if err := registerHTTPURL(v, trans); err != nil {
+		return nil, err
+	}
 	return trans, nil
 }
 
@@ -93,4 +96,24 @@ func durationRule(tag string, valid func(field, param time.Duration) bool) valid
 		}
 		return valid(time.Duration(fl.Field().Int()), param)
 	}
+}
+
+func registerHTTPURL(v *validator.Validate, trans ut.Translator) error {
+	const tag = "http_url"
+
+	register := func(t ut.Translator) error {
+		return t.Add(tag, "{0} must be a URL with http or https scheme", true)
+	}
+	translate := func(t ut.Translator, fe validator.FieldError) string {
+		msg, err := t.T(fe.Tag(), fe.Field())
+		if err != nil {
+			return fe.Error()
+		}
+		return msg
+	}
+	if err := v.RegisterTranslation(tag, trans, register, translate); err != nil {
+		return fmt.Errorf("register %s translation: %w", tag, err)
+	}
+
+	return nil
 }

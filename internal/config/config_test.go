@@ -189,3 +189,87 @@ func TestLoadRejectsInvalidHTTPTimeouts(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadAppliesTracingDefaults(t *testing.T) {
+	setRequiredEnv(t)
+
+	cfg, err := Load(version)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Tracing.Enabled {
+		t.Error("tracing defaults to on, so a service with no collector spends its shutdown budget flushing to nothing")
+	}
+	if want := "http://localhost:4318"; cfg.Tracing.Endpoint != want {
+		t.Errorf("Endpoint = %q, want %q", cfg.Tracing.Endpoint, want)
+	}
+	if cfg.Tracing.SampleRatio != 1 {
+		t.Errorf("SampleRatio = %v, want 1", cfg.Tracing.SampleRatio)
+	}
+}
+
+func TestLoadReadsTracingFromEnv(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("TRACING_ENABLED", "true")
+	t.Setenv("TRACING_ENDPOINT", "http://tempo:4318")
+	t.Setenv("TRACING_SAMPLE_RATIO", "0.25")
+
+	cfg, err := Load(version)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if !cfg.Tracing.Enabled {
+		t.Error("Enabled = false, want true")
+	}
+	if want := "http://tempo:4318"; cfg.Tracing.Endpoint != want {
+		t.Errorf("Endpoint = %q, want %q", cfg.Tracing.Endpoint, want)
+	}
+	if cfg.Tracing.SampleRatio != 0.25 {
+		t.Errorf("SampleRatio = %v, want 0.25", cfg.Tracing.SampleRatio)
+	}
+}
+
+// The url tag would accept every scheme-less form here. url.Parse reads
+// "tempo:4318" as scheme "tempo" with opaque "4318" — a syntactically valid
+// URL — and WithEndpointURL then posts to "http:///v1/traces" with no host and
+// no log line at all. http_url is what closes that
+func TestLoadRejectsSchemelessTracingEndpoint(t *testing.T) {
+	for _, endpoint := range []string{"tempo:4318", "127.0.0.1:4318", "localhost:4318", "not a url"} {
+		t.Run(endpoint, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("TRACING_ENABLED", "true")
+			t.Setenv("TRACING_ENDPOINT", endpoint)
+
+			if _, err := Load(version); err == nil {
+				t.Errorf("Load() = nil, want an error for TRACING_ENDPOINT=%q", endpoint)
+			}
+		})
+	}
+}
+
+// Turning tracing off is not a reason to keep a broken endpoint around: it
+// would sit in .env looking fine until the day someone flips ENABLED to true
+func TestLoadRejectsABrokenEndpointEvenWhileTracingIsOff(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("TRACING_ENABLED", "false")
+	t.Setenv("TRACING_ENDPOINT", "tempo:4318")
+
+	if _, err := Load(version); err == nil {
+		t.Error("Load() = nil, want an error: a bad endpoint should fail before it is switched on")
+	}
+}
+
+func TestLoadRejectsSampleRatioOutOfRange(t *testing.T) {
+	for _, ratio := range []string{"-0.1", "1.1", "2"} {
+		t.Run(ratio, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("TRACING_SAMPLE_RATIO", ratio)
+
+			if _, err := Load(version); err == nil {
+				t.Errorf("Load() = nil, want an error for TRACING_SAMPLE_RATIO=%s", ratio)
+			}
+		})
+	}
+}
