@@ -18,10 +18,11 @@ import (
 // build the SQL without executing it, and WithDryRunTx is what makes otelgorm
 // span it anyway.
 //
-// DryRun is trustworthy for span parentage and nothing else — it does not reset
-// Statement.SQL between calls on a reused query builder, so the SQL it reports
-// for the second half of List is the first half's. Anything asserting the
-// statement itself needs a real driver
+// One caveat if this file ever grows assertions about the SQL itself: DryRun
+// does not reset Statement.SQL between calls on a reused query builder, so a
+// chain that runs two queries off one builder reports the first one's SQL
+// twice. List avoids it with Session(&gorm.Session{}); a future method that
+// forgets would be misreported here rather than caught
 func tracedRepo(t *testing.T) (*Repository, *tracetest.SpanRecorder) {
 	t.Helper()
 
