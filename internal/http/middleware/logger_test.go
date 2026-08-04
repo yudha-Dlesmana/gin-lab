@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type capture struct {
@@ -107,5 +108,74 @@ func TestLoggerRecordsFinalStatusOnPanic(t *testing.T) {
 	}
 	if got := attrsOf(*access)["status"]; got != "500" {
 		t.Errorf("access log status = %q, want %q", got, "500")
+	}
+}
+
+// A log line and a span are two records of the same request. Without these two
+// fields nothing joins them, and a trace found in Tempo cannot be turned back
+// into the log lines it produced
+func TestLoggerCarriesTraceAndSpanID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	logs := useCapture(t)
+
+	traceID, err := trace.TraceIDFromHex("0af7651916cd43dd8448eb211c80319c")
+	if err != nil {
+		t.Fatalf("TraceIDFromHex: %v", err)
+	}
+	spanID, err := trace.SpanIDFromHex("b7ad6b7169203331")
+	if err != nil {
+		t.Fatalf("SpanIDFromHex: %v", err)
+	}
+	sc := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    traceID,
+		SpanID:     spanID,
+		TraceFlags: trace.FlagsSampled,
+	})
+
+	engine := gin.New()
+	// stands in for otelgin: whatever put a span on the request context, Logger
+	// only ever sees the context
+	engine.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(trace.ContextWithSpanContext(c.Request.Context(), sc))
+		c.Next()
+	}, Logger())
+	engine.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/ping", nil))
+
+	if len(logs.records) != 1 {
+		t.Fatalf("len(records) = %d, want 1", len(logs.records))
+	}
+
+	attrs := attrsOf(logs.records[0])
+	if got := attrs["trace_id"]; got != traceID.String() {
+		t.Errorf("trace_id = %q, want %q", got, traceID.String())
+	}
+	if got := attrs["span_id"]; got != spanID.String() {
+		t.Errorf("span_id = %q, want %q", got, spanID.String())
+	}
+}
+
+// With tracing off there is no span, and an all-zero trace id on every line is
+// worse than no field: it looks like a real id until someone searches for it
+func TestLoggerOmitsTraceIDWithoutASpan(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	logs := useCapture(t)
+
+	engine := gin.New()
+	engine.Use(Logger())
+	engine.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/ping", nil))
+
+	if len(logs.records) != 1 {
+		t.Fatalf("len(records) = %d, want 1", len(logs.records))
+	}
+
+	attrs := attrsOf(logs.records[0])
+	for _, key := range []string{"trace_id", "span_id"} {
+		if got, ok := attrs[key]; ok {
+			t.Errorf("%s is present without a span: %q", key, got)
+		}
 	}
 }

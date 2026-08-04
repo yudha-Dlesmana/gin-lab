@@ -10,6 +10,7 @@ import (
 
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
+	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 
 	"github.com/gin-gonic/gin"
 )
@@ -20,17 +21,22 @@ type Options struct {
 	Config  config.AppConfig
 	API     []Registrar
 	Metrics *metrics.Metrics
+	Tracing bool
 }
 
 func New(opts Options) *gin.Engine {
 	engine := gin.New()
 	_ = engine.SetTrustedProxies(nil)
 
-	mw := []gin.HandlerFunc{middleware.Logger()}
+	mw := []gin.HandlerFunc{middleware.RequestID()}
+	if opts.Tracing {
+		mw = append(mw, otelgin.Middleware(opts.Config.Name))
+	}
+	mw = append(mw, middleware.Logger())
 	if opts.Metrics != nil {
 		mw = append(mw, opts.Metrics.Middleware())
 	}
-	mw = append(mw, middleware.Recovery(), middleware.RequestID())
+	mw = append(mw, middleware.Recovery())
 
 	engine.Use(mw...)
 

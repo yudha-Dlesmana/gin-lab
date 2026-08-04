@@ -59,6 +59,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		Config:  cfg.App,
 		API:     mod.api,
 		Metrics: mod.metrics,
+		Tracing: cfg.Tracing.Enabled,
 	})
 	engineAdmin := router.NewAdmin(mod.admin)
 
