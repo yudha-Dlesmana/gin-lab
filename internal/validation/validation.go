@@ -50,7 +50,7 @@ func Configure(v *validator.Validate, tagName string) (ut.Translator, error) {
 	return trans, nil
 }
 
-var durationType = reflect.TypeOf(time.Duration(0))
+var durationType = reflect.TypeFor[time.Duration]()
 
 func registerDuration(v *validator.Validate, trans ut.Translator) error {
 	bounds := []struct {
