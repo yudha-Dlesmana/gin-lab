@@ -5,6 +5,9 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type fakeChecker struct {
@@ -121,3 +124,47 @@ func TestDrainIsVisibleToConcurrentReaders(t *testing.T) {
 		t.Errorf("Status = %q, want %q", report.Status, StatusDraining)
 	}
 }
+
+// The Redis and MinIO checkers share the instrumented clients the application
+// uses, and the admin engine runs no otel middleware — so every probe would
+// start a root span of its own, every few seconds, forever. probeSpanContext is
+// a valid but deliberately unsampled parent, and ParentBased drops everything
+// started beneath it
+func TestProbesProduceNoSpans(t *testing.T) {
+	rec := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithSpanProcessor(rec),
+		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(1))),
+	)
+
+	// a checker that traces, the way redisotel and otelhttp do inside a Ping
+	tracing := checkerFunc(func(ctx context.Context) error {
+		_, span := tp.Tracer("probe").Start(ctx, "redis ping")
+		defer span.End()
+
+		if span.IsRecording() {
+			t.Error("a probe span is recording, so probe traffic reaches the collector")
+		}
+		return nil
+	})
+
+	if report := NewService(tracing).Ready(context.Background()); report.Status != StatusUp {
+		t.Fatalf("Status = %q, want %q", report.Status, StatusUp)
+	}
+	if got := len(rec.Ended()); got != 0 {
+		t.Errorf("probes produced %d spans, want 0", got)
+	}
+
+	// the suppression must be scoped to the probe and nothing else
+	_, span := tp.Tracer("probe").Start(context.Background(), "real request")
+	span.End()
+	if got := len(rec.Ended()); got != 1 {
+		t.Errorf("spans after a normal request = %d, want 1: the suppression leaked "+
+			"out of the checker and is now dropping real traffic", got)
+	}
+}
+
+type checkerFunc func(ctx context.Context) error
+
+func (checkerFunc) Name() string                     { return "tracing" }
+func (f checkerFunc) Ping(ctx context.Context) error { return f(ctx) }

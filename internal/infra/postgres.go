@@ -4,6 +4,7 @@ import (
 	"context"
 	"gin-boilerplate/internal/config"
 
+	"github.com/uptrace/opentelemetry-go-extra/otelgorm"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -16,6 +17,15 @@ func NewPostgres(ctx context.Context, c config.PostgresConfig) (*gorm.DB, error)
 	if err != nil {
 		return nil, err
 	}
+
+	if err := db.Use(otelgorm.NewPlugin(
+		otelgorm.WithDBName(c.Name),
+		otelgorm.WithoutQueryVariables(),
+		otelgorm.WithoutMetrics(),
+	)); err != nil {
+		return nil, err
+	}
+
 	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, err

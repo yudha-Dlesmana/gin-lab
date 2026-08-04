@@ -5,7 +5,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
 )
+
+var probeSpanContext = trace.NewSpanContext(trace.SpanContextConfig{
+	TraceID: trace.TraceID{1},
+	SpanID:  trace.SpanID{1},
+})
 
 type Checker interface {
 	Name() string
@@ -64,6 +71,8 @@ func (s *Service) Ready(ctx context.Context) Report {
 func (s *Service) Drain() { s.draining.Store(true) }
 
 func (s *Service) check(ctx context.Context, c Checker) Result {
+	ctx = trace.ContextWithSpanContext(ctx, probeSpanContext)
+
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
