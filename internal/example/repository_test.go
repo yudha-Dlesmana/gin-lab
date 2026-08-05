@@ -59,7 +59,7 @@ func TestEveryRepositoryMethodForwardsItsContext(t *testing.T) {
 		"FindByID":     func(r *Repository, ctx context.Context) { _, _ = r.FindByID(ctx, "id") },
 		"List":         func(r *Repository, ctx context.Context) { _, _, _ = r.List(ctx, 0, 10) },
 		"Update":       func(r *Repository, ctx context.Context) { _, _ = r.Update(ctx, "id", "a") },
-		"SetAvatarKey": func(r *Repository, ctx context.Context) { _ = r.SetAvatarKey(ctx, "id", "k") },
+		"SetAvatarKey": func(r *Repository, ctx context.Context) { _ = r.SetAvaKey(ctx, "id", "k") },
 		"Delete":       func(r *Repository, ctx context.Context) { _ = r.Delete(ctx, "id") },
 	}
 

@@ -4,18 +4,35 @@ import (
 	"context"
 	"errors"
 	"gin-boilerplate/internal/apperror"
+	"io"
 	"mime/multipart"
 )
 
 const maxAvaBytes = 2 << 20
 
 type Service struct {
-	repo    *Repository
-	cache   *Cache
-	storage *Storage
+	repo    repository
+	cache   cacheStore
+	storage objectStorage
+}
+type repository interface {
+	Create(ctx context.Context, e *Example) error
+	FindByID(ctx context.Context, id string) (Example, error)
+	List(ctx context.Context, offset, limit int) ([]Example, int64, error)
+	Update(ctx context.Context, id, username string) (Example, error)
+	SetAvaKey(ctx context.Context, id, key string) error
+	Delete(ctx context.Context, id string) error
+}
+type cacheStore interface {
+	Get(ctx context.Context, id string) (Example, bool)
+	Set(ctx context.Context, e Example)
+	Delete(ctx context.Context, id string)
+}
+type objectStorage interface {
+	PutAva(ctx context.Context, id string, r io.Reader, size int64, contentType string) (string, error)
 }
 
-func NewService(repo *Repository, cache *Cache, storage *Storage) *Service {
+func NewService(repo repository, cache cacheStore, storage objectStorage) *Service {
 	return &Service{
 		repo:    repo,
 		cache:   cache,
@@ -119,11 +136,11 @@ func (s *Service) SetAva(
 	}
 	defer f.Close()
 
-	key, err := s.storage.PutAvatar(ctx, id, f, fh.Size, fh.Header.Get("Content-Type"))
+	key, err := s.storage.PutAva(ctx, id, f, fh.Size, fh.Header.Get("Content-Type"))
 	if err != nil {
 		return Response{}, apperror.Internal(err)
 	}
-	if err := s.repo.SetAvatarKey(ctx, id, key); err != nil {
+	if err := s.repo.SetAvaKey(ctx, id, key); err != nil {
 		return Response{}, mapError(err)
 	}
 	s.cache.Delete(ctx, id)

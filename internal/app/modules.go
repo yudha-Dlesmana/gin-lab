@@ -2,6 +2,7 @@ package app
 
 import (
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/example"
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/router"
 	"gin-boilerplate/internal/metrics"
@@ -20,6 +21,11 @@ func buildModules(c *connections, cfg config.Config) modules {
 		health.NewRedisChecker(c.redis),
 		health.NewMinioChecker(c.minio, cfg.Minio.Bucket),
 	)
+	exampleSvc := example.NewService(
+		example.NewRepository(c.gorm),
+		example.NewCache(c.redis, cfg.App.Name),
+		example.NewStorage(c.minio, cfg.Minio.Bucket),
+	)
 	metricSvc := metrics.New()
 
 	return modules{
@@ -28,7 +34,7 @@ func buildModules(c *connections, cfg config.Config) modules {
 			metrics.NewHandler(metricSvc),
 		},
 		api: []router.Registrar{
-			// business modules
+			example.NewHandler(exampleSvc),
 		},
 		health:  healthSvc,
 		metrics: metricSvc,

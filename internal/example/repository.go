@@ -74,7 +74,7 @@ func (r *Repository) Update(ctx context.Context, id, username string) (Example, 
 	return r.FindByID(ctx, id)
 }
 
-func (r *Repository) SetAvatarKey(ctx context.Context, id, key string) error {
+func (r *Repository) SetAvaKey(ctx context.Context, id, key string) error {
 	res := r.db.WithContext(ctx).Model(&Example{}).
 		Where("id = ?", id).
 		Update("ava_key", key)

@@ -20,7 +20,7 @@ func NewStorage(client *minio.Client, bucket string) *Storage {
 	}
 }
 
-func (s *Storage) PutAvatar(
+func (s *Storage) PutAva(
 	ctx context.Context,
 	id string,
 	r io.Reader,
