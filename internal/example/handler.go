@@ -27,7 +27,7 @@ func NewHandler(svc *Service) *Handler {
 // @Produce		json
 // @Param		request	body		CreateRequest	true	"payload"
 // @Success		201		{object}	Response
-// @Router		/examples [post]
+// @Router		/api/v1/examples [post]
 func (h *Handler) Create(c *gin.Context) {
 	var req CreateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -50,7 +50,7 @@ func (h *Handler) Create(c *gin.Context) {
 // @Param		page	query		int	false	"1-based page number"
 // @Param		size	query		int	false	"page size, capped at 100"
 // @Success		200		{array}		Response
-// @Router		/examples [get]
+// @Router		/api/v1/examples [get]
 func (h *Handler) List(c *gin.Context) {
 	page, size := pagination(c)
 	items, total, err := h.svc.List(c.Request.Context(), (page-1)*size, size)
@@ -67,7 +67,7 @@ func (h *Handler) List(c *gin.Context) {
 // @Produce		json
 // @Param		id	path		string	true	"example id"
 // @Success		200	{object}	Response
-// @Router		/examples/{id} [get]
+// @Router		/api/v1/examples/{id} [get]
 func (h *Handler) Get(c *gin.Context) {
 	res, err := h.svc.Get(c.Request.Context(), c.Param("id"))
 	if err != nil {
@@ -85,7 +85,7 @@ func (h *Handler) Get(c *gin.Context) {
 // @Param		id		path		string			true	"example id"
 // @Param		request	body		UpdateRequest	true	"payload"
 // @Success		200		{object}	Response
-// @Router		/examples/{id} [put]
+// @Router		/api/v1/examples/{id} [put]
 func (h *Handler) Update(c *gin.Context) {
 	var req UpdateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -106,7 +106,7 @@ func (h *Handler) Update(c *gin.Context) {
 // @Tags		examples
 // @Param		id	path	string	true	"example id"
 // @Success		204
-// @Router		/examples/{id} [delete]
+// @Router		/api/v1/examples/{id} [delete]
 func (h *Handler) Delete(c *gin.Context) {
 	if err := h.svc.Delete(c.Request.Context(), c.Param("id")); err != nil {
 		response.Error(c, err)
@@ -116,6 +116,14 @@ func (h *Handler) Delete(c *gin.Context) {
 	response.NoContent(c)
 }
 
+// @Summary	Upload an avatar
+// @Tags		examples
+// @Accept		multipart/form-data
+// @Produce		json
+// @Param		id		path		string	true	"example id"
+// @Param		avatar	formData	file	true	"image, at most 2 MiB"
+// @Success		200		{object}	Response
+// @Router		/api/v1/examples/{id}/ava [put]
 func (h *Handler) SetAva(c *gin.Context) {
 	fh, err := c.FormFile("avatar")
 	if err != nil {
