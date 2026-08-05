@@ -20,6 +20,7 @@ import (
 type Config struct {
 	App      AppConfig
 	Http     HttpConfig
+	Outbound OutboundConfig
 	Shutdown ShutdownConfig
 	Tracing  TracingConfig
 	Postgres PostgresConfig
@@ -41,12 +42,17 @@ type HttpConfig struct {
 	IdleTimeout       time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT" validate:"required,gtedur=1s"`
 	MaxHeaderBytes    int           `mapstructure:"HTTP_MAX_HEADER_BYTES" validate:"required,gte=4096"`
 }
-
+type OutboundConfig struct {
+	Timeout         time.Duration `mapstructure:"OUTBOUND_TIMEOUT" validate:"required,gtedur=100ms"`
+	MaxAttempts     int           `mapstructure:"OUTBOUND_MAX_ATTEMPTS" validate:"gte=1,lte=5"`
+	RetryBaseDelay  time.Duration `mapstructure:"OUTBOUND_RETRY_BASE_DELAY" validate:"required,gtedur=10ms"`
+	BreakerFailures uint32        `mapstructure:"OUTBOUND_BREAKER_FAILURES" validate:"gte=1"`
+	BreakerReset    time.Duration `mapstructure:"OUTBOUND_BREAKER_RESET" validate:"required,gtedur=1s"`
+}
 type ShutdownConfig struct {
 	DrainDelay time.Duration `mapstructure:"SHUTDOWN_DRAIN_DELAY" validate:"gtedur=0s,ltefield=Timeout"`
 	Timeout    time.Duration `mapstructure:"SHUTDOWN_TIMEOUT" validate:"required,gtedur=1s"`
 }
-
 type TracingConfig struct {
 	Enabled     bool    `mapstructure:"TRACING_ENABLED"`
 	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required_if=Enabled true,omitempty,http_url"`
@@ -71,14 +77,12 @@ type PostgresConfig struct {
 	MaxIdleConnections    int           `mapstructure:"POSTGRES_MAX_IDLE_CONNECTIONS" validate:"gte=0,ltefield=MaxOpenConnections"`
 	ConnectionMaxLifeTime time.Duration `mapstructure:"POSTGRES_CONNECTION_MAX_LIFETIME" validate:"gtedur=1s"`
 }
-
 type RedisConfig struct {
 	Host     string `mapstructure:"REDIS_HOST" validate:"required"`
 	Port     string `mapstructure:"REDIS_PORT" validate:"required,numeric"`
 	Password Secret `mapstructure:"REDIS_PASSWORD"`
 	Db       int    `mapstructure:"REDIS_DB" validate:"gte=0,lte=15"`
 }
-
 type MinioConfig struct {
 	Endpoint  string `mapstructure:"MINIO_ENDPOINT" validate:"required"`
 	AccessKey string `mapstructure:"MINIO_ACCESS_KEY" validate:"required"`
@@ -162,6 +166,12 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("HTTP_IDLE_TIMEOUT", "60s")
 	vi.SetDefault("HTTP_MAX_HEADER_BYTES", 1<<20)
 
+	vi.SetDefault("OUTBOUND_TIMEOUT", "5s")
+	vi.SetDefault("OUTBOUND_MAX_ATTEMPTS", "3")
+	vi.SetDefault("OUTBOUND_RETRY_BASE_DELAY", "100ms")
+	vi.SetDefault("OUTBOUND_BREAKER_FAILURES", "5")
+	vi.SetDefault("OUTBOUND_BREAKER_RESET", "30s")
+
 	vi.SetDefault("SHUTDOWN_DRAIN_DELAY", "5s")
 	vi.SetDefault("SHUTDOWN_TIMEOUT", "30s")
 
@@ -199,6 +209,13 @@ func Load(version string) (Config, error) {
 			WriteTimeout:      vi.GetDuration("HTTP_WRITE_TIMEOUT"),
 			IdleTimeout:       vi.GetDuration("HTTP_IDLE_TIMEOUT"),
 			MaxHeaderBytes:    vi.GetInt("HTTP_MAX_HEADER_BYTES"),
+		},
+		Outbound: OutboundConfig{
+			Timeout:         vi.GetDuration("OUTBOUND_TIMEOUT"),
+			MaxAttempts:     vi.GetInt("OUTBOUND_MAX_ATTEMPTS"),
+			RetryBaseDelay:  vi.GetDuration("OUTBOUND_RETRY_BASE_DELAY"),
+			BreakerFailures: vi.GetUint32("OUTBOUND_BREAKER_FAILURES"),
+			BreakerReset:    vi.GetDuration("OUTBOUND_BREAKER_RESET"),
 		},
 		Shutdown: ShutdownConfig{
 			DrainDelay: vi.GetDuration("SHUTDOWN_DRAIN_DELAY"),

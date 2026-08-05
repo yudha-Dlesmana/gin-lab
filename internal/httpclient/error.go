@@ -1,0 +1,63 @@
+package httpclient
+
+import (
+	"errors"
+	"fmt"
+	"gin-boilerplate/internal/apperror"
+	"io"
+	"net/http"
+
+	"github.com/sony/gobreaker/v2"
+)
+
+const maxBodyBytes = 4 << 10
+
+type ResponseError struct {
+	Method string
+	URL    string
+	Status int
+	Body   string
+}
+
+func (e *ResponseError) Error() string {
+	return fmt.Sprintf("%s %s: %d: %s", e.Method, e.URL, e.Status, e.Body)
+}
+
+func isDownstreamFailure(status int) bool {
+	switch status {
+	case http.StatusRequestTimeout,
+		http.StatusTooManyRequests,
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout:
+		return true
+	default:
+		return status > http.StatusGatewayTimeout
+	}
+}
+
+func errorFor(resp *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
+
+	re := &ResponseError{
+		Method: resp.Request.Method,
+		URL:    resp.Request.URL.Redacted(),
+		Status: resp.StatusCode,
+		Body:   string(body),
+	}
+
+	if isDownstreamFailure(resp.StatusCode) {
+		return apperror.Unavailable("upstream service is unavailable", re)
+	}
+
+	return apperror.Internal(re)
+}
+
+func mapTransportError(err error) error {
+	if errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
+		return apperror.Unavailable("upstream service is unavailable", err)
+	}
+
+	return apperror.Unavailable("upstream service is unavailable", err)
+}
