@@ -29,12 +29,27 @@ func (s *Storage) PutAva(
 ) (string, error) {
 	key := path.Join("avatar", id)
 
-	_, err := s.client.PutObject(ctx, s.bucket, key, r, size, minio.PutObjectOptions{
-		ContentType: contentType,
-	})
+	_, err := s.client.PutObject(
+		ctx,
+		s.bucket, key,
+		r, size,
+		minio.PutObjectOptions{
+			ContentType: contentType,
+		},
+	)
 	if err != nil {
 		return "", err
 	}
 
 	return key, nil
+}
+func (s *Storage) RemoveAva(
+	ctx context.Context,
+	key string,
+) error {
+	return s.client.RemoveObject(
+		ctx,
+		s.bucket, key,
+		minio.RemoveObjectOptions{},
+	)
 }

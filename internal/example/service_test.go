@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -69,10 +70,10 @@ func (f *fakeRepo) SetAvaKey(_ context.Context, _, key string) error {
 	return f.setKeyErr
 }
 
-func (f *fakeRepo) Delete(context.Context, string) error {
+func (f *fakeRepo) Delete(context.Context, string) (Example, error) {
 	f.record("repo.Delete")
 
-	return f.deleteErr
+	return f.row, f.deleteErr
 }
 
 type fakeCache struct {
@@ -96,14 +97,23 @@ func (f *fakeCache) Delete(context.Context, string) {
 type fakeStorage struct {
 	*callLog
 
-	key string
-	err error
+	key        string
+	putErr     error
+	removeErr  error
+	removedKey string
 }
 
 func (f *fakeStorage) PutAva(context.Context, string, io.Reader, int64, string) (string, error) {
 	f.record("storage.PutAva")
 
-	return f.key, f.err
+	return f.key, f.putErr
+}
+
+func (f *fakeStorage) RemoveAva(_ context.Context, key string) error {
+	f.record("storage.RemoveAva")
+	f.removedKey = key
+
+	return f.removeErr
 }
 
 type fakes struct {
@@ -308,7 +318,7 @@ func TestAvatarObjectIsWrittenBeforeTheRow(t *testing.T) {
 // that was never stored
 func TestAFailedUploadNeverUpdatesTheRow(t *testing.T) {
 	svc, f := newService(t)
-	f.storage.err = errors.New("bucket is gone")
+	f.storage.putErr = errors.New("bucket is gone")
 
 	if _, err := svc.SetAva(context.Background(), "abc", avatarHeader(t, 16)); err == nil {
 		t.Fatal("SetAva returned nil after the upload failed")
@@ -330,6 +340,82 @@ func TestOversizeAvatarIsRejectedBeforeAnyIO(t *testing.T) {
 	if len(f.order()) != 0 {
 		t.Errorf("calls = %v, want none before the size check rejects", f.order())
 	}
+}
+
+// The row goes first here, the mirror of SetAva. Both orders pick the same
+// tolerable failure: an object may outlive its row, because that is only
+// unreferenced bytes a bucket lifecycle rule sweeps, while a row outliving its
+// object is data that reads as broken on every request
+func TestDeleteRemovesTheAvatarAfterTheRow(t *testing.T) {
+	svc, f := newService(t)
+	f.repo.row = Example{ID: "abc", AvaKey: "avatar/abc"}
+
+	if err := svc.Delete(context.Background(), "abc"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	row := slices.Index(f.order(), "repo.Delete")
+	object := slices.Index(f.order(), "storage.RemoveAva")
+	if object == -1 {
+		t.Fatalf("calls = %v, want the avatar to be removed", f.order())
+	}
+	if row > object {
+		t.Error("the object was removed before the row, so a failure here leaves a row " +
+			"pointing at nothing")
+	}
+	if f.storage.removedKey != "avatar/abc" {
+		t.Errorf("removed key = %q, want the key the deleted row carried", f.storage.removedKey)
+	}
+}
+
+// Most rows never get an avatar. Calling MinIO for every delete would spend a
+// round trip to remove a key that was never written
+func TestDeleteSkipsStorageWhenThereIsNoAvatar(t *testing.T) {
+	svc, f := newService(t)
+	f.repo.row = Example{ID: "abc", AvaKey: ""}
+
+	if err := svc.Delete(context.Background(), "abc"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if slices.Contains(f.order(), "storage.RemoveAva") {
+		t.Error("storage was called for a row that had no avatar")
+	}
+}
+
+// The row is already gone by then. Failing the request would deny a delete that
+// actually happened, and the client would retry against an id that no longer
+// exists and get a 404
+func TestDeleteSucceedsEvenIfAvatarCleanupFails(t *testing.T) {
+	silenceLogs(t)
+
+	svc, f := newService(t)
+	f.repo.row = Example{ID: "abc", AvaKey: "avatar/abc"}
+	f.storage.removeErr = errors.New("bucket is gone")
+
+	if err := svc.Delete(context.Background(), "abc"); err != nil {
+		t.Errorf("Delete = %v, want nil: the row was removed, only the cleanup failed", err)
+	}
+}
+
+func TestDeleteOfAMissingRowNeverTouchesStorage(t *testing.T) {
+	svc, f := newService(t)
+	f.repo.deleteErr = ErrNotFound
+
+	err := svc.Delete(context.Background(), "abc")
+	if got := codeOf(t, err); got != apperror.CodeNotFound {
+		t.Errorf("code = %q, want %q", got, apperror.CodeNotFound)
+	}
+	if slices.Contains(f.order(), "storage.RemoveAva") {
+		t.Error("storage was called for a row that was never deleted")
+	}
+}
+
+func silenceLogs(t *testing.T) {
+	t.Helper()
+
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 }
 
 // avatarHeader builds a real multipart header rather than a struct literal:

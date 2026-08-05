@@ -5,6 +5,7 @@ import (
 	"errors"
 	"gin-boilerplate/internal/apperror"
 	"io"
+	"log/slog"
 	"mime/multipart"
 )
 
@@ -21,7 +22,7 @@ type repository interface {
 	List(ctx context.Context, offset, limit int) ([]Example, int64, error)
 	Update(ctx context.Context, id, username string) (Example, error)
 	SetAvaKey(ctx context.Context, id, key string) error
-	Delete(ctx context.Context, id string) error
+	Delete(ctx context.Context, id string) (Example, error)
 }
 type cacheStore interface {
 	Get(ctx context.Context, id string) (Example, bool)
@@ -30,6 +31,7 @@ type cacheStore interface {
 }
 type objectStorage interface {
 	PutAva(ctx context.Context, id string, r io.Reader, size int64, contentType string) (string, error)
+	RemoveAva(ctx context.Context, key string) error
 }
 
 func NewService(repo repository, cache cacheStore, storage objectStorage) *Service {
@@ -109,10 +111,22 @@ func (s *Service) Delete(
 	ctx context.Context,
 	id string,
 ) error {
-	if err := s.repo.Delete(ctx, id); err != nil {
+	e, err := s.repo.Delete(ctx, id)
+	if err != nil {
 		return mapError(err)
 	}
 	s.cache.Delete(ctx, id)
+
+	if e.AvaKey == "" {
+		return nil
+	}
+
+	if err := s.storage.RemoveAva(ctx, e.AvaKey); err != nil {
+		slog.WarnContext(ctx, "avatar cleanup failed",
+			slog.String("key", e.AvaKey),
+			slog.String("error", err.Error()),
+		)
+	}
 
 	return nil
 }

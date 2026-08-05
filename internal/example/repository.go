@@ -7,10 +7,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/rs/xid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
-	ErrNotFound      = errors.New("... not found")
+	ErrNotFound      = errors.New("example not found")
 	ErrUsernameTaken = errors.New("username already taken")
 )
 
@@ -87,15 +88,18 @@ func (r *Repository) SetAvaKey(ctx context.Context, id, key string) error {
 	return nil
 }
 
-func (r *Repository) Delete(ctx context.Context, id string) error {
-	res := r.db.WithContext(ctx).Delete(&Example{}, "id = ?", id)
+func (r *Repository) Delete(ctx context.Context, id string) (Example, error) {
+	var e Example
+	res := r.db.WithContext(ctx).
+		Clauses(clause.Returning{}).
+		Delete(&e, "id = ?", id)
 	if res.Error != nil {
-		return translate(res.Error)
+		return Example{}, translate(res.Error)
 	}
 	if res.RowsAffected == 0 {
-		return ErrNotFound
+		return Example{}, ErrNotFound
 	}
-	return nil
+	return e, nil
 }
 
 func translate(err error) error {

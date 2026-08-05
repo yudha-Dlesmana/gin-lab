@@ -33,7 +33,7 @@ func (c *Cache) Get(
 ) (Example, bool) {
 	raw, err := c.rdb.Get(ctx, c.Key(id)).Bytes()
 	if err != nil {
-		if errors.Is(err, redis.Nil) {
+		if !errors.Is(err, redis.Nil) {
 			slog.WarnContext(ctx, "cache read failed", slog.String("error", err.Error()))
 		}
 		return Example{}, false

@@ -2,17 +2,28 @@ package infra
 
 import (
 	"context"
+	"fmt"
 	"gin-boilerplate/internal/config"
+	"log/slog"
+	"time"
 
 	"github.com/uptrace/opentelemetry-go-extra/otelgorm"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func NewPostgres(ctx context.Context, c config.PostgresConfig) (*gorm.DB, error) {
 	db, err := gorm.Open(
 		postgres.Open(c.DSN()),
-		&gorm.Config{},
+		&gorm.Config{
+			Logger: logger.New(gormWrite{}, logger.Config{
+				SlowThreshold:             200 * time.Millisecond,
+				LogLevel:                  logger.Warn,
+				IgnoreRecordNotFoundError: true,
+				ParameterizedQueries:      true,
+			}),
+		},
 	)
 	if err != nil {
 		return nil, err
@@ -40,4 +51,10 @@ func NewPostgres(ctx context.Context, c config.PostgresConfig) (*gorm.DB, error)
 	}
 
 	return db, nil
+}
+
+type gormWrite struct{}
+
+func (gormWrite) Printf(format string, args ...any) {
+	slog.Warn("gorm", slog.String("message", fmt.Sprintf(format, args...)))
 }
