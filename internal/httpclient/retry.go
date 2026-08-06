@@ -85,7 +85,7 @@ func (t retryTransport) retryable(req *http.Request, resp *http.Response, err er
 			!errors.Is(err, gobreaker.ErrTooManyRequests)
 	}
 
-	return isDownstreamFailure(resp.StatusCode)
+	return isTransient(resp.StatusCode)
 }
 
 func idempotent(method string) bool {

@@ -32,7 +32,7 @@ func (t breakerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		if isDownstreamFailure(resp.StatusCode) {
+		if isTransient(resp.StatusCode) {
 			return resp, errDownstreamFailure
 		}
 		return resp, nil

@@ -26,6 +26,17 @@ func (e *ResponseError) Error() string {
 func isDownstreamFailure(status int) bool {
 	switch status {
 	case http.StatusRequestTimeout,
+		http.StatusTooManyRequests:
+		return true
+	default:
+		return status >= http.StatusInternalServerError
+
+	}
+}
+
+func isTransient(status int) bool {
+	switch status {
+	case http.StatusRequestTimeout,
 		http.StatusTooManyRequests,
 		http.StatusInternalServerError,
 		http.StatusBadGateway,
@@ -33,7 +44,7 @@ func isDownstreamFailure(status int) bool {
 		http.StatusGatewayTimeout:
 		return true
 	default:
-		return status > http.StatusGatewayTimeout
+		return false
 	}
 }
 
