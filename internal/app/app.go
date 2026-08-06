@@ -51,7 +51,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, a.abort(err)
 	}
 
-	mod := buildModules(conns, cfg)
+	mod := a.buildModules(conns, cfg)
 	a.health = mod.health
 	a.drainDelay = cfg.Shutdown.DrainDelay
 

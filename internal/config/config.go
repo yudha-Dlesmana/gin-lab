@@ -18,14 +18,15 @@ import (
 )
 
 type Config struct {
-	App      AppConfig
-	Http     HttpConfig
-	Outbound OutboundConfig
-	Shutdown ShutdownConfig
-	Tracing  TracingConfig
-	Postgres PostgresConfig
-	Redis    RedisConfig
-	Minio    MinioConfig
+	App        AppConfig
+	Http       HttpConfig
+	Outbound   OutboundConfig
+	Downstream DownstreamConfig
+	Shutdown   ShutdownConfig
+	Tracing    TracingConfig
+	Postgres   PostgresConfig
+	Redis      RedisConfig
+	Minio      MinioConfig
 }
 
 type AppConfig struct {
@@ -48,6 +49,9 @@ type OutboundConfig struct {
 	RetryBaseDelay  time.Duration `mapstructure:"OUTBOUND_RETRY_BASE_DELAY" validate:"required,gtedur=10ms"`
 	BreakerFailures uint32        `mapstructure:"OUTBOUND_BREAKER_FAILURES" validate:"gte=1"`
 	BreakerReset    time.Duration `mapstructure:"OUTBOUND_BREAKER_RESET" validate:"required,gtedur=1s"`
+}
+type DownstreamConfig struct {
+	ExampleURL string `mapstructure:"DOWNSTREAMS_EXAMPLE_URL" validate:"required,http_url"`
 }
 type ShutdownConfig struct {
 	DrainDelay time.Duration `mapstructure:"SHUTDOWN_DRAIN_DELAY" validate:"gtedur=0s,ltefield=Timeout"`
@@ -172,6 +176,8 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("OUTBOUND_BREAKER_FAILURES", "5")
 	vi.SetDefault("OUTBOUND_BREAKER_RESET", "30s")
 
+	vi.SetDefault("DOWNSTREAMS_EXAMPLE_URL", "http://localhost:4000/api/v1")
+
 	vi.SetDefault("SHUTDOWN_DRAIN_DELAY", "5s")
 	vi.SetDefault("SHUTDOWN_TIMEOUT", "30s")
 
@@ -216,6 +222,9 @@ func Load(version string) (Config, error) {
 			RetryBaseDelay:  vi.GetDuration("OUTBOUND_RETRY_BASE_DELAY"),
 			BreakerFailures: vi.GetUint32("OUTBOUND_BREAKER_FAILURES"),
 			BreakerReset:    vi.GetDuration("OUTBOUND_BREAKER_RESET"),
+		},
+		Downstream: DownstreamConfig{
+			ExampleURL: vi.GetString("DOWNSTREAMS_EXAMPLE_URL"),
 		},
 		Shutdown: ShutdownConfig{
 			DrainDelay: vi.GetDuration("SHUTDOWN_DRAIN_DELAY"),

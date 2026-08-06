@@ -88,3 +88,9 @@ func (c *Client) JSON(ctx context.Context, method, path string, in, out any) err
 
 	return nil
 }
+
+func (c *Client) Close() error {
+	c.http.CloseIdleConnections()
+
+	return nil
+}

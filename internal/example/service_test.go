@@ -15,10 +15,10 @@ import (
 	"gin-boilerplate/internal/apperror"
 )
 
-// The three fakes append to one shared log rather than keeping their own.
-// Three of this module's rules are about the order of calls across
-// collaborators — the object before the row, the cache before the query — and
-// per-fake counters cannot express any of them
+// The four fakes append to one shared log rather than keeping their own.
+// Several of this module's rules are about the order of calls across
+// collaborators — the object before the row, the downstream before the cache —
+// and per-fake counters cannot express any of them
 
 type callLog struct {
 	calls []string
@@ -116,14 +116,28 @@ func (f *fakeStorage) RemoveAva(_ context.Context, key string) error {
 	return f.removeErr
 }
 
+type fakePeers struct {
+	*callLog
+
+	total int64
+	err   error
+}
+
+func (f *fakePeers) CounterPeers(context.Context) (int64, error) {
+	f.record("peers.CounterPeers")
+
+	return f.total, f.err
+}
+
 type fakes struct {
 	log     *callLog
 	repo    *fakeRepo
 	cache   *fakeCache
 	storage *fakeStorage
+	peers   *fakePeers
 }
 
-// order is every call the service made, across all three collaborators, in the
+// order is every call the service made, across all four collaborators, in the
 // order it made them
 func (f fakes) order() []string { return f.log.calls }
 
@@ -136,9 +150,10 @@ func newService(t *testing.T) (*Service, fakes) {
 		repo:    &fakeRepo{callLog: log, row: Example{ID: "abc", Username: "someone"}},
 		cache:   &fakeCache{callLog: log},
 		storage: &fakeStorage{callLog: log, key: "avatar/abc"},
+		peers:   &fakePeers{callLog: log},
 	}
 
-	return NewService(f.repo, f.cache, f.storage), f
+	return NewService(f.repo, f.cache, f.storage, f.peers), f
 }
 
 func codeOf(t *testing.T, err error) apperror.Code {
@@ -207,6 +222,93 @@ func TestReadsSurviveACacheThatIsDown(t *testing.T) {
 	}
 	if !slices.Contains(f.order(), "repo.FindByID") {
 		t.Error("Postgres was never consulted")
+	}
+}
+
+// List must never call out. EXAMPLE_DOWNSTREAM_URL points at this service's own
+// listing route, so a call from here would answer a request by making the same
+// request — and that one would do it again. The whole self-call arrangement is
+// safe only because of this one absence, and nothing in the code says so
+func TestListNeverCallsOut(t *testing.T) {
+	svc, f := newService(t)
+
+	if _, _, err := svc.List(context.Background(), 0, 20); err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if slices.Contains(f.order(), "peers.CounterPeers") {
+		t.Error("List called the downstream: pointed at this service's own listing " +
+			"route, that recurses without end")
+	}
+}
+
+// The downstream runs before the cache is consulted, on both paths. Moving it
+// behind the hit would leave the outbound path unexercised for a whole TTL at a
+// time — five minutes in which a broken client, an open breaker or a dead peer
+// produces no symptom at all
+func TestBothCachePathsStillReachTheDownstream(t *testing.T) {
+	paths := map[string]bool{"cache hit": true, "cache miss": false}
+
+	for name, hit := range paths {
+		t.Run(name, func(t *testing.T) {
+			svc, f := newService(t)
+			f.cache.hit = hit
+			f.peers.total = 7
+
+			res, err := svc.Get(context.Background(), "abc")
+			if err != nil {
+				t.Fatalf("Get: %v", err)
+			}
+			if !slices.Contains(f.order(), "peers.CounterPeers") {
+				t.Fatalf("calls = %v, want the downstream among them", f.order())
+			}
+			if res.Peers != 7 {
+				t.Errorf("Peers = %d, want 7: the count never reached the response", res.Peers)
+			}
+		})
+	}
+}
+
+// Strict, not degraded: a downstream failure fails the read rather than serving
+// a zero. It is also the first thing Get does, so a request that cannot be
+// answered spends no query and no cache round trip
+func TestGetFailsClosedWhenTheDownstreamIsDown(t *testing.T) {
+	svc, f := newService(t)
+	f.peers.err = apperror.Unavailable(
+		"upstream service is unavailable",
+		errors.New("dial tcp 127.0.0.1:4000: connect: connection refused"),
+	)
+
+	_, err := svc.Get(context.Background(), "abc")
+
+	if got := codeOf(t, err); got != apperror.CodeUnavailable {
+		t.Errorf("code = %q, want %q: mapError flattened the transport's own code "+
+			"into a 500", got, apperror.CodeUnavailable)
+	}
+	if len(f.order()) != 1 {
+		t.Errorf("calls = %v, want only the downstream before giving up", f.order())
+	}
+}
+
+// SetAva ends in Get, so an upload spends an outbound call too. One per handler
+// is the budget: OUTBOUND_TIMEOUT applies per attempt, so a single call can burn
+// MaxAttempts × Timeout ≈ 15s against a 20s HTTP_WRITE_TIMEOUT, and nothing in
+// this service can cancel a running handler. A second call would put the worst
+// case past the write deadline
+func TestSetAvaSpendsExactlyOneOutboundCall(t *testing.T) {
+	svc, f := newService(t)
+
+	if _, err := svc.SetAva(context.Background(), "abc", avatarHeader(t, 16)); err != nil {
+		t.Fatalf("SetAva: %v", err)
+	}
+
+	calls := 0
+	for _, c := range f.order() {
+		if c == "peers.CounterPeers" {
+			calls++
+		}
+	}
+	if calls != 1 {
+		t.Errorf("outbound calls = %d, want 1: %v", calls, f.order())
 	}
 }
 

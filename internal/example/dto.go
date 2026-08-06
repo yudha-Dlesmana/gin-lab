@@ -14,6 +14,7 @@ type Response struct {
 	ID        string    `json:"id"`
 	Username  string    `json:"username"`
 	AvaKey    string    `json:"ava_key,omitempty"`
+	Peers     int64     `json:"peers"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -35,4 +36,10 @@ func toResponses(es []Example) []Response {
 	}
 
 	return out
+}
+
+func withPeers(r Response, total int64) Response {
+	r.Peers = total
+
+	return r
 }

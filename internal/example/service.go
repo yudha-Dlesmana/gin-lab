@@ -15,6 +15,7 @@ type Service struct {
 	repo    repository
 	cache   cacheStore
 	storage objectStorage
+	peers   peerCounter
 }
 
 type repository interface {
@@ -34,16 +35,21 @@ type objectStorage interface {
 	PutAva(ctx context.Context, id string, r io.Reader, size int64, contentType string) (string, error)
 	RemoveAva(ctx context.Context, key string) error
 }
+type peerCounter interface {
+	CounterPeers(ctx context.Context) (int64, error)
+}
 
 func NewService(
 	repo repository,
 	cache cacheStore,
 	storage objectStorage,
+	peers peerCounter,
 ) *Service {
 	return &Service{
 		repo:    repo,
 		cache:   cache,
 		storage: storage,
+		peers:   peers,
 	}
 }
 
@@ -74,8 +80,12 @@ func (s *Service) Get(
 	ctx context.Context,
 	id string,
 ) (Response, error) {
-	if cache, ok := s.cache.Get(ctx, id); ok {
-		return toResponse(cache), nil
+	total, err := s.peers.CounterPeers(ctx)
+	if err != nil {
+		return Response{}, mapError(err)
+	}
+	if cached, ok := s.cache.Get(ctx, id); ok {
+		return withPeers(toResponse(cached), total), nil
 	}
 
 	e, err := s.repo.FindByID(ctx, id)
@@ -84,7 +94,7 @@ func (s *Service) Get(
 	}
 	s.cache.Set(ctx, e)
 
-	return toResponse(e), nil
+	return withPeers(toResponse(e), total), nil
 }
 
 func (s *Service) List(
