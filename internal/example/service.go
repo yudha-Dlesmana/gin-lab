@@ -16,6 +16,7 @@ type Service struct {
 	cache   cacheStore
 	storage objectStorage
 }
+
 type repository interface {
 	Create(ctx context.Context, e *Example) error
 	FindByID(ctx context.Context, id string) (Example, error)
@@ -34,7 +35,11 @@ type objectStorage interface {
 	RemoveAva(ctx context.Context, key string) error
 }
 
-func NewService(repo repository, cache cacheStore, storage objectStorage) *Service {
+func NewService(
+	repo repository,
+	cache cacheStore,
+	storage objectStorage,
+) *Service {
 	return &Service{
 		repo:    repo,
 		cache:   cache,
@@ -49,7 +54,7 @@ func mapError(err error) error {
 	case errors.Is(err, ErrUsernameTaken):
 		return apperror.Conflict("username already taken")
 	default:
-		return apperror.Internal(err)
+		return apperror.From(err)
 	}
 }
 
