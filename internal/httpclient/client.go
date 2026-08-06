@@ -20,7 +20,10 @@ type Client struct {
 }
 
 func New(cfg config.OutboundConfig, baseURL string) *Client {
-	var rt http.RoundTripper = otelhttp.NewTransport(http.DefaultTransport)
+	base := http.DefaultTransport.(*http.Transport).Clone()
+	base.MaxIdleConnsPerHost = base.MaxIdleConns
+
+	var rt http.RoundTripper = otelhttp.NewTransport(base)
 	rt = requestIDTransport{next: rt}
 	rt = breakerTransport{next: rt, cb: newBreaker(baseURL, cfg)}
 	rt = retryTransport{
