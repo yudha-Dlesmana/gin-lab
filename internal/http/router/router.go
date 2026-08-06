@@ -7,6 +7,7 @@ import (
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/metrics"
 	"net/http"
+	"strings"
 
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -30,7 +31,11 @@ func New(opts Options) *gin.Engine {
 
 	mw := []gin.HandlerFunc{middleware.RequestID()}
 	if opts.Tracing {
-		mw = append(mw, otelgin.Middleware(opts.Config.Name))
+		mw = append(mw, otelgin.Middleware(opts.Config.Name,
+			otelgin.WithGinFilter(func(c *gin.Context) bool {
+				return !strings.HasPrefix(c.Request.URL.Path, "/swagger")
+			}),
+		))
 	}
 	mw = append(mw, middleware.Logger())
 	if opts.Metrics != nil {
