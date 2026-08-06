@@ -31,7 +31,12 @@ func New(cfg config.OutboundConfig, baseURL string) *Client {
 	}
 
 	return &Client{
-		http:    &http.Client{Transport: rt},
+		http: &http.Client{
+			Transport: rt,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		baseURL: baseURL,
 	}
 }
