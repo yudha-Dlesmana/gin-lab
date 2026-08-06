@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/reqctx"
 
@@ -136,6 +137,53 @@ func TestTraceparentNeedsBothGlobalsSet(t *testing.T) {
 	}
 	if len(exporter.GetSpans()) != 1 {
 		t.Errorf("spans = %d, want 1", len(exporter.GetSpans()))
+	}
+}
+
+// Where otelhttp sits *between* retry and the base transport matters too, and
+// counting spans per attempt does not pin it: moving otelhttp outside the
+// breaker but still inside retry keeps three attempts at three spans.
+//
+// The order the design settled on is retry → breaker → X-Request-Id →
+// otelhttp → base, and its observable consequence is this: a call the breaker
+// refuses never reaches otelhttp, so it produces no span at all. If that ever
+// becomes the wrong trade — rejected calls are arguably worth seeing in a
+// trace — this test is what tells you the order changed, rather than the order
+// drifting silently.
+func TestARejectedCallProducesNoSpan(t *testing.T) {
+	srv, cap := serve(t, status)
+
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithSyncer(exporter),
+		sdktrace.WithSampler(sdktrace.AlwaysSample()),
+	)
+	t.Cleanup(func() { _ = tp.Shutdown(t.Context()) })
+
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+
+	client := newClient(srv.URL, oneAttempt, func(c *config.OutboundConfig) {
+		c.BreakerFailures = 1
+	})
+
+	// One real call trips the circuit and leaves one span behind.
+	_ = client.JSON(t.Context(), http.MethodGet, "/status/500", nil, nil)
+	if cap.len() != 1 {
+		t.Fatalf("requests reaching the server = %d, want 1", cap.len())
+	}
+	if got := len(exporter.GetSpans()); got != 1 {
+		t.Fatalf("spans after the first call = %d, want 1", got)
+	}
+
+	// The next one never leaves the process, so nothing should be recorded.
+	_ = client.JSON(t.Context(), http.MethodGet, "/status/500", nil, nil)
+
+	if got := cap.len(); got != 1 {
+		t.Fatalf("requests reaching the server = %d, want it to stay 1", got)
+	}
+	if got := len(exporter.GetSpans()); got != 1 {
+		t.Errorf("spans = %d, want it to stay 1 — otelhttp is no longer inside the breaker", got)
 	}
 }
 

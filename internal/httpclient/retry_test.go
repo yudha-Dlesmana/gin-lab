@@ -461,6 +461,93 @@ func TestTheLastFailedAttemptKeepsItsBody(t *testing.T) {
 	}
 }
 
+// Retry-After is a number the downstream chooses, so it is a number an
+// attacker or a misconfiguration chooses. Unbounded it is a way to pin this
+// process: 99999 is a legal header value and parses to nearly 28 hours.
+//
+// Nothing else stops it. A Gin handler's request context carries no deadline —
+// measured, ctx.Deadline() reports has=false — and HTTP_WRITE_TIMEOUT does not
+// cancel it either, only sets a deadline on the connection write. A handler
+// parked here stays parked, and the goroutines pile up while readiness stays
+// green.
+//
+// Tested against the parser rather than through a live call, because the
+// honest black-box version of this test would have to wait out the cap.
+func TestRetryAfterIsCapped(t *testing.T) {
+	tests := map[string]struct {
+		header string
+		want   time.Duration
+	}{
+		"absurd seconds":    {"99999", maxRetryAfter},
+		"just over the cap": {"31", maxRetryAfter},
+		"under the cap":     {"3", 3 * time.Second},
+		"at the cap":        {"30", maxRetryAfter},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, ok := retryAfter(tt.header)
+			if !ok {
+				t.Fatalf("retryAfter(%q) not accepted", tt.header)
+			}
+			if got != tt.want {
+				t.Errorf("retryAfter(%q) = %v, want %v", tt.header, got, tt.want)
+			}
+			if got > maxRetryAfter {
+				t.Errorf("retryAfter(%q) = %v, above the cap %v", tt.header, got, maxRetryAfter)
+			}
+		})
+	}
+}
+
+// The HTTP-date form needs the same cap. It is the easier one to overlook:
+// a date is not obviously a number, so a bound on the integer branch alone
+// looks complete.
+func TestRetryAfterCapsTheDateFormToo(t *testing.T) {
+	far := time.Now().Add(24 * time.Hour).UTC().Format(http.TimeFormat)
+
+	got, ok := retryAfter(far)
+	if !ok {
+		t.Fatalf("retryAfter(%q) not accepted", far)
+	}
+	if got > maxRetryAfter {
+		t.Errorf("retryAfter(%q) = %v, above the cap %v", far, got, maxRetryAfter)
+	}
+}
+
+// The success path has to drain too, and it is the easier one to forget: a
+// caller that passes out == nil never touches the body, so nothing downstream
+// of the client would notice the connection failing to come back.
+//
+// Same measurement as the failure case — undrained bodies cost one connection
+// per request instead of one in total.
+func TestSuccessfulResponsesDoNotLeakConnections(t *testing.T) {
+	var conns atomic.Int32
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(bytes.Repeat([]byte("o"), 32<<10))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	client := newClient(srv.URL)
+	for range 4 {
+		if err := client.JSON(t.Context(), http.MethodGet, "/x", nil, nil); err != nil {
+			t.Fatalf("JSON() error = %v, want nil", err)
+		}
+	}
+
+	if got := conns.Load(); got != 1 {
+		t.Errorf("connections opened = %d, want 1 — a discarded success body was not drained", got)
+	}
+}
+
 // A single attempt is a legal configuration and has to mean no retry at all,
 // not "one retry".
 func TestMaxAttemptsOneDisablesRetry(t *testing.T) {
