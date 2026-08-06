@@ -33,20 +33,36 @@ func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	for attempt := 1; ; attempt++ {
 		ctx, cancel := context.WithTimeout(req.Context(), t.timeout)
 
-		resp, err := t.next.RoundTrip(req.Clone(ctx))
+		attemptReq := req.Clone(ctx)
+
+		if req.GetBody != nil {
+			body, err := req.GetBody()
+			if err != nil {
+				cancel()
+
+				return nil, err
+			}
+			attemptReq.Body = body
+		}
+
+		resp, err := t.next.RoundTrip(attemptReq)
 		last := attempt >= t.maxAttempts
 
 		if last || !t.retryable(req, resp, err) {
 			if resp == nil {
 				cancel()
+
 				return nil, err
 			}
 			resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
 
 			return resp, nil
 		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyBytes))
-		_ = resp.Body.Close()
+
+		if resp != nil {
+			drain(resp.Body)
+			_ = resp.Body.Close()
+		}
 
 		delay := t.delay(resp, attempt)
 		cancel()

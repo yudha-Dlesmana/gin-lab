@@ -70,7 +70,7 @@ func (c *Client) JSON(ctx context.Context, method, path string, in, out any) err
 		return errorFor(resp)
 	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyBytes))
+		drain(resp.Body)
 
 		return nil
 	}

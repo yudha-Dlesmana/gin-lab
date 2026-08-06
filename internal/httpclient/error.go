@@ -39,6 +39,7 @@ func isDownstreamFailure(status int) bool {
 
 func errorFor(resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
+	drain(resp.Body)
 
 	re := &ResponseError{
 		Method: resp.Request.Method,
@@ -60,4 +61,8 @@ func mapTransportError(err error) error {
 	}
 
 	return apperror.Unavailable("upstream service is unavailable", err)
+}
+
+func drain(body io.Reader) {
+	_, _ = io.Copy(io.Discard, body)
 }
