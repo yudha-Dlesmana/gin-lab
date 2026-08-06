@@ -233,6 +233,9 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "peers": {
+                    "type": "integer"
+                },
                 "updated_at": {
                     "type": "string"
                 },
