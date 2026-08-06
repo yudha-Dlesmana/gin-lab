@@ -1,13 +1,10 @@
 package httpclient
 
 import (
-	"errors"
 	"fmt"
 	"gin-boilerplate/internal/apperror"
 	"io"
 	"net/http"
-
-	"github.com/sony/gobreaker/v2"
 )
 
 const maxBodyBytes = 4 << 10
@@ -67,9 +64,6 @@ func errorFor(resp *http.Response) error {
 }
 
 func mapTransportError(err error) error {
-	if errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
-		return apperror.Unavailable("upstream service is unavailable", err)
-	}
 
 	return apperror.Unavailable("upstream service is unavailable", err)
 }

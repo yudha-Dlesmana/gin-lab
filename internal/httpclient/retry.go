@@ -11,6 +11,8 @@ import (
 	"github.com/sony/gobreaker/v2"
 )
 
+const maxRetryAfter = 30 * time.Second
+
 type retryTransport struct {
 	next        http.RoundTripper
 	maxAttempts int
@@ -48,7 +50,7 @@ func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		resp, err := t.next.RoundTrip(attemptReq)
 		last := attempt >= t.maxAttempts
 
-		if last || !t.retryable(req, resp, err) {
+		if last || !t.retryAble(req, resp, err) {
 			if resp == nil {
 				cancel()
 
@@ -73,7 +75,7 @@ func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 }
 
-func (t retryTransport) retryable(req *http.Request, resp *http.Response, err error) bool {
+func (t retryTransport) retryAble(req *http.Request, resp *http.Response, err error) bool {
 	if req.Context().Err() != nil {
 		return false
 	}
@@ -116,11 +118,11 @@ func retryAfter(value string) (time.Duration, bool) {
 		if secs < 0 {
 			return 0, false
 		}
-		return time.Duration(secs) * time.Second, true
+		return min(time.Duration(secs)*time.Second, maxRetryAfter), true
 	}
 	if at, err := http.ParseTime(value); err == nil {
 		if d := time.Until(at); d > 0 {
-			return d, true
+			return min(d, maxRetryAfter), true
 		}
 	}
 
