@@ -14,9 +14,26 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
+const maxResponseBytes = 4 << 20
+
 type Client struct {
 	http    *http.Client
 	baseURL string
+}
+
+type Request struct {
+	Method string
+	Path   string
+	Query  url.Values
+	Header http.Header
+
+	Body any
+	Out  any
+}
+
+type Result struct {
+	Status int
+	Header http.Header
 }
 
 func New(cfg config.OutboundConfig, baseURL string) *Client {
@@ -44,49 +61,67 @@ func New(cfg config.OutboundConfig, baseURL string) *Client {
 	}
 }
 
-func (c *Client) JSON(ctx context.Context, method, path string, in, out any) error {
-	target, err := url.JoinPath(c.baseURL, path)
+func (c *Client) Do(ctx context.Context, r Request) (Result, error) {
+	target, err := url.JoinPath(c.baseURL, r.Path)
 	if err != nil {
-		return apperror.Internal(err)
+		return Result{}, apperror.Internal(err)
+	}
+
+	if len(r.Query) > 0 {
+		target += "?" + r.Query.Encode()
 	}
 
 	var body io.Reader
-	if in != nil {
-		raw, err := json.Marshal(in)
+	if r.Body != nil {
+		raw, err := json.Marshal(r.Body)
 		if err != nil {
-			return apperror.Internal(err)
+			return Result{}, apperror.Internal(err)
 		}
 		body = bytes.NewReader(raw)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, target, body)
+	req, err := http.NewRequestWithContext(ctx, r.Method, target, body)
 	if err != nil {
-		return apperror.Internal(err)
+		return Result{}, apperror.Internal(err)
+	}
+	for k, values := range r.Header {
+		for _, v := range values {
+			req.Header.Add(k, v)
+		}
 	}
 	req.Header.Set("Accept", "application/json")
-	if in != nil {
+	if r.Body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return mapTransportError(err)
+		return Result{}, mapTransportError(ctx, err)
 	}
 	defer resp.Body.Close()
 
+	res := Result{Status: resp.StatusCode, Header: resp.Header}
+
 	if resp.StatusCode >= http.StatusMultipleChoices {
-		return errorFor(resp)
+		return res, errorFor(resp)
 	}
-	if out == nil || resp.StatusCode == http.StatusNoContent {
+	if r.Out == nil || resp.StatusCode == http.StatusNoContent {
 		drain(resp.Body)
 
-		return nil
+		return res, nil
 	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return apperror.Internal(fmt.Errorf("decode %s %s: %w", method, target, err))
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(r.Out); err != nil {
+		return res, apperror.Internal(fmt.Errorf("decode %s %s: %w", r.Method, target, err))
 	}
 
-	return nil
+	return res, nil
+
+}
+
+func (c *Client) JSON(ctx context.Context, method, path string, in, out any) error {
+	_, err := c.Do(ctx, Request{Method: method, Path: path, Body: in, Out: out})
+
+	return err
 }
 
 func (c *Client) Close() error {

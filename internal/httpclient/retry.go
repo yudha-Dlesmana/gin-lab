@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"strconv"
 	"time"
@@ -107,7 +108,10 @@ func (t retryTransport) delay(resp *http.Response, attempt int) time.Duration {
 		}
 	}
 
-	return t.baseDelay << (attempt - 1)
+	backoff := t.baseDelay << (attempt - 1)
+	half := backoff / 2
+
+	return half + time.Duration(rand.Int64N(int64(half)+1))
 }
 
 func retryAfter(value string) (time.Duration, bool) {

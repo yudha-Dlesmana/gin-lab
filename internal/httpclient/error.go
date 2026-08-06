@@ -1,6 +1,7 @@
 package httpclient
 
 import (
+	"context"
 	"fmt"
 	"gin-boilerplate/internal/apperror"
 	"io"
@@ -63,7 +64,10 @@ func errorFor(resp *http.Response) error {
 	return apperror.Internal(re)
 }
 
-func mapTransportError(err error) error {
+func mapTransportError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return apperror.Canceled("request canceled", err)
+	}
 
 	return apperror.Unavailable("upstream service is unavailable", err)
 }

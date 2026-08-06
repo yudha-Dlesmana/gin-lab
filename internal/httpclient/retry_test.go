@@ -257,9 +257,11 @@ func TestIgnoresUnusableRetryAfter(t *testing.T) {
 // Backoff has to grow. A fixed delay retried three times is three times the
 // load on a service that is already struggling, arriving in a tight burst.
 //
-// This encodes plain exponential backoff with no jitter. If jitter is added
-// later, relax the lower bounds rather than deleting the test — the property
-// worth keeping is that the second gap is not the first gap.
+// The bounds are the jittered ones: each gap lands in [backoff/2, backoff], so
+// the first is somewhere in 20-40ms and the second in 40-80ms. Growth is still
+// provable because the second window's floor is the first window's ceiling —
+// but only weakly, and asserting second > first would flake on the runs where
+// both land on 40ms. The floor is the assertion that holds.
 func TestBackoffGrowsBetweenAttempts(t *testing.T) {
 	srv, cap := serve(t, status)
 
@@ -276,11 +278,41 @@ func TestBackoffGrowsBetweenAttempts(t *testing.T) {
 	first := calls[1].at.Sub(calls[0].at)
 	second := calls[2].at.Sub(calls[1].at)
 
-	if first < 40*time.Millisecond {
-		t.Errorf("first gap = %v, want >= 40ms", first)
+	if first < 20*time.Millisecond {
+		t.Errorf("first gap = %v, want >= 20ms (half of a 40ms backoff)", first)
 	}
-	if second < 80*time.Millisecond {
-		t.Errorf("second gap = %v, want >= 80ms (doubled)", second)
+	if second < 40*time.Millisecond {
+		t.Errorf("second gap = %v, want >= 40ms: the second backoff doubled to 80ms, "+
+			"so even its jittered floor clears the first backoff's ceiling", second)
+	}
+}
+
+// The floors above are also satisfied by a delay with no jitter at all, so they
+// cannot see it disappear. This can: fifty draws off one transport must not all
+// come back the same number, and every one of them has to sit inside the window.
+//
+// Jitter is not a nicety. Without it, every caller that failed in the same
+// instant retries in the same instant, and a peer's first breath after an outage
+// is the whole fleet arriving together — a second outage caused by the recovery
+// from the first
+func TestBackoffIsJitteredWithinItsWindow(t *testing.T) {
+	const backoff = 100 * time.Millisecond
+
+	tr := retryTransport{baseDelay: backoff}
+
+	seen := make(map[time.Duration]bool)
+	for range 50 {
+		d := tr.delay(nil, 1)
+
+		if d < backoff/2 || d > backoff {
+			t.Fatalf("delay = %v, want within [%v, %v]", d, backoff/2, backoff)
+		}
+		seen[d] = true
+	}
+
+	if len(seen) < 2 {
+		t.Errorf("50 draws produced %d distinct delay(s): the backoff is not jittered, "+
+			"so every caller retries in lockstep", len(seen))
 	}
 }
 

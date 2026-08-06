@@ -21,6 +21,7 @@ const (
 	CodeRateLimited  Code = "RATE_LIMITED"
 	CodeInternal     Code = "INTERNAL"
 	CodeUnavailable  Code = "UNAVAILABLE"
+	CodeCanceled     Code = "CANCELED"
 )
 
 var httpStatus = map[Code]int{
@@ -32,6 +33,7 @@ var httpStatus = map[Code]int{
 	CodeRateLimited:  http.StatusTooManyRequests,
 	CodeInternal:     http.StatusInternalServerError,
 	CodeUnavailable:  http.StatusServiceUnavailable,
+	CodeCanceled:     499,
 }
 
 type Error struct {
