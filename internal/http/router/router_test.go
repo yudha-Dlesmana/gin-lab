@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/logging"
 	"gin-boilerplate/internal/metrics"
 	"io"
 	"log/slog"
@@ -302,9 +303,13 @@ func traced(t *testing.T) (*tracetest.SpanRecorder, *captureLogs) {
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 
+	// logging.New is what puts the ids on the record now, so it belongs in the
+	// chain here exactly as main installs it. What these tests still own is the
+	// part it cannot supply: that RequestID and otelgin ran *before* Logger, so
+	// there was something in the context for it to find
 	logs := &captureLogs{Handler: slog.NewTextHandler(io.Discard, nil)}
 	prev := slog.Default()
-	slog.SetDefault(slog.New(logs))
+	slog.SetDefault(slog.New(logging.New(logs)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	return rec, logs

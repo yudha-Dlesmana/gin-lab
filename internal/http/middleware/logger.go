@@ -5,10 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"gin-boilerplate/internal/http/reqctx"
-
 	"github.com/gin-gonic/gin"
-	"go.opentelemetry.io/otel/trace"
 )
 
 func Logger() gin.HandlerFunc {
@@ -29,16 +26,9 @@ func Logger() gin.HandlerFunc {
 				slog.Int("status", status),
 				slog.Duration("latency", time.Since(start)),
 				slog.String("ip", gctx.ClientIP()),
-				slog.String("request_id", reqctx.RequestID(ctx)),
 			}
 			if query != "" {
 				attrs = append(attrs, slog.String("query", query))
-			}
-			if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
-				attrs = append(attrs,
-					slog.String("trace_id", sc.TraceID().String()),
-					slog.String("span_id", sc.SpanID().String()),
-				)
 			}
 			slog.Log(ctx, levelFor(status), "request", attrs...)
 		}()

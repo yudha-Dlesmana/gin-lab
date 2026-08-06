@@ -11,6 +11,7 @@ import (
 
 	"gin-boilerplate/internal/app"
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/logging"
 )
 
 var version = "dev"
@@ -85,7 +86,7 @@ func setupLogger(cfg config.AppConfig) {
 		handler = slog.NewJSONHandler(os.Stdout, opts)
 	}
 
-	slog.SetDefault(slog.New(handler).With(
+	slog.SetDefault(slog.New(logging.New(handler)).With(
 		slog.String("service", cfg.Name),
 		slog.String("version", cfg.Version),
 	))

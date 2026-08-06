@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"gin-boilerplate/internal/logging"
+
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -24,12 +26,16 @@ func (c *capture) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
+// The capture sits *under* logging.New, because that is the arrangement main
+// installs and the ids are now its job rather than the middleware's. Wiring the
+// capture bare would make these tests demand attributes from a layer that no
+// longer sets them — and pass while production logged nothing joinable.
 func useCapture(t *testing.T) *capture {
 	t.Helper()
 
 	h := &capture{Handler: slog.NewTextHandler(io.Discard, nil)}
 	prev := slog.Default()
-	slog.SetDefault(slog.New(h))
+	slog.SetDefault(slog.New(logging.New(h)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	return h
