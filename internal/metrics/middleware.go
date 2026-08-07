@@ -1,6 +1,8 @@
 package metrics
 
 import (
+	"gin-boilerplate/internal/http/reqctx"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -22,10 +24,14 @@ func (m *Metrics) Middleware() gin.HandlerFunc {
 				path = unmatched
 			}
 
+			status := gctx.Writer.Status()
+			if reqctx.TimedOut(gctx.Request.Context()) {
+				status = http.StatusGatewayTimeout
+			}
 			m.duration.WithLabelValues(
 				method,
 				path,
-				strconv.Itoa(gctx.Writer.Status()),
+				strconv.Itoa(status),
 			).Observe(time.Since(start).Seconds())
 		}()
 

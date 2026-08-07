@@ -2,6 +2,7 @@ package httpclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"gin-boilerplate/internal/apperror"
 	"io"
@@ -65,7 +66,10 @@ func errorFor(resp *http.Response) error {
 }
 
 func mapTransportError(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return apperror.DeadlineExceeded("request deadline exceeded", err)
+	case ctx.Err() != nil:
 		return apperror.Canceled("request canceled", err)
 	}
 

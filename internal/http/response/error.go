@@ -1,6 +1,7 @@
 package response
 
 import (
+	"encoding/json"
 	"errors"
 	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/http/reqctx"
@@ -44,4 +45,18 @@ func Error(c *gin.Context, err error) {
 			RequestID: reqctx.RequestID(ctx),
 		},
 	})
+}
+
+func TimeoutBody() string {
+	body, err := json.Marshal(errorEnvelope{
+		Error: errorBody{
+			Code:    apperror.CodeDeadlineExceeded,
+			Message: "request deadline exceeded",
+		},
+	})
+	if err != nil {
+		panic("response: marshaling the timeout envelope" + err.Error())
+	}
+
+	return string(body)
 }

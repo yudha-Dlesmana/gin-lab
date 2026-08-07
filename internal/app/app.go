@@ -55,16 +55,25 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	a.health = mod.health
 	a.drainDelay = cfg.Shutdown.DrainDelay
 
-	engine := router.New(router.Options{
+	handler := router.New(router.Options{
 		Config:  cfg.App,
 		API:     mod.api,
 		Metrics: mod.metrics,
 		Tracing: cfg.Tracing.Enabled,
-	})
-	engineAdmin := router.NewAdmin(mod.admin)
+	}, cfg.Http.HandlerTimeout)
 
-	a.server = newServer(cfg.App.Addr(), engine, cfg.Http)
-	a.admin = newServer(cfg.App.AdminAddr(), engineAdmin, cfg.Http)
+	adminHandler := router.NewAdmin(mod.admin)
+
+	a.server = newServer(
+		cfg.App.Addr(),
+		handler,
+		cfg.Http,
+	)
+	a.admin = newServer(
+		cfg.App.AdminAddr(),
+		adminHandler,
+		cfg.Http,
+	)
 
 	return a, nil
 }

@@ -40,6 +40,7 @@ type HttpConfig struct {
 	ReadHeaderTimeout time.Duration `mapstructure:"HTTP_READ_HEADER_TIMEOUT" validate:"required,gtedur=1s,ltefield=ReadTimeout"`
 	ReadTimeout       time.Duration `mapstructure:"HTTP_READ_TIMEOUT" validate:"required,gtedur=1s"`
 	WriteTimeout      time.Duration `mapstructure:"HTTP_WRITE_TIMEOUT" validate:"required,gtedur=1s,gtefield=ReadTimeout"`
+	HandlerTimeout    time.Duration `mapstructure:"HTTP_HANDLER_TIMEOUT" validate:"required,gtedur=1s,ltfield=WriteTimeout"`
 	IdleTimeout       time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT" validate:"required,gtedur=1s"`
 	MaxHeaderBytes    int           `mapstructure:"HTTP_MAX_HEADER_BYTES" validate:"required,gte=4096"`
 }
@@ -167,6 +168,7 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("HTTP_READ_HEADER_TIMEOUT", "5s")
 	vi.SetDefault("HTTP_READ_TIMEOUT", "15s")
 	vi.SetDefault("HTTP_WRITE_TIMEOUT", "20s")
+	vi.SetDefault("HTTP_HANDLER_TIMEOUT", "18s")
 	vi.SetDefault("HTTP_IDLE_TIMEOUT", "60s")
 	vi.SetDefault("HTTP_MAX_HEADER_BYTES", 1<<20)
 
@@ -213,6 +215,7 @@ func Load(version string) (Config, error) {
 			ReadHeaderTimeout: vi.GetDuration("HTTP_READ_HEADER_TIMEOUT"),
 			ReadTimeout:       vi.GetDuration("HTTP_READ_TIMEOUT"),
 			WriteTimeout:      vi.GetDuration("HTTP_WRITE_TIMEOUT"),
+			HandlerTimeout:    vi.GetDuration("HTTP_HANDLER_TIMEOUT"),
 			IdleTimeout:       vi.GetDuration("HTTP_IDLE_TIMEOUT"),
 			MaxHeaderBytes:    vi.GetInt("HTTP_MAX_HEADER_BYTES"),
 		},

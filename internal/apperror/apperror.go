@@ -13,27 +13,29 @@ type FieldError struct {
 }
 
 const (
-	CodeValidation   Code = "VALIDATION_FAILED"
-	CodeUnauthorized Code = "UNAUTHORIZED"
-	CodeForbidden    Code = "FORBIDDEN"
-	CodeNotFound     Code = "NOT_FOUND"
-	CodeConflict     Code = "CONFLICT"
-	CodeRateLimited  Code = "RATE_LIMITED"
-	CodeInternal     Code = "INTERNAL"
-	CodeUnavailable  Code = "UNAVAILABLE"
-	CodeCanceled     Code = "CANCELED"
+	CodeValidation       Code = "VALIDATION_FAILED"
+	CodeUnauthorized     Code = "UNAUTHORIZED"
+	CodeForbidden        Code = "FORBIDDEN"
+	CodeNotFound         Code = "NOT_FOUND"
+	CodeConflict         Code = "CONFLICT"
+	CodeRateLimited      Code = "RATE_LIMITED"
+	CodeInternal         Code = "INTERNAL"
+	CodeUnavailable      Code = "UNAVAILABLE"
+	CodeDeadlineExceeded Code = "DEADLINE_EXCEEDED"
+	CodeCanceled         Code = "CANCELED"
 )
 
 var httpStatus = map[Code]int{
-	CodeValidation:   http.StatusUnprocessableEntity,
-	CodeUnauthorized: http.StatusUnauthorized,
-	CodeForbidden:    http.StatusForbidden,
-	CodeNotFound:     http.StatusNotFound,
-	CodeConflict:     http.StatusConflict,
-	CodeRateLimited:  http.StatusTooManyRequests,
-	CodeInternal:     http.StatusInternalServerError,
-	CodeUnavailable:  http.StatusServiceUnavailable,
-	CodeCanceled:     499,
+	CodeValidation:       http.StatusUnprocessableEntity,
+	CodeUnauthorized:     http.StatusUnauthorized,
+	CodeForbidden:        http.StatusForbidden,
+	CodeNotFound:         http.StatusNotFound,
+	CodeConflict:         http.StatusConflict,
+	CodeRateLimited:      http.StatusTooManyRequests,
+	CodeInternal:         http.StatusInternalServerError,
+	CodeUnavailable:      http.StatusServiceUnavailable,
+	CodeDeadlineExceeded: http.StatusGatewayTimeout,
+	CodeCanceled:         499,
 }
 
 type Error struct {

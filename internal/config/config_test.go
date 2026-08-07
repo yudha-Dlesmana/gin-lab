@@ -136,6 +136,7 @@ func TestLoadAppliesHTTPDefaults(t *testing.T) {
 		{"ReadHeaderTimeout", cfg.Http.ReadHeaderTimeout, 5 * time.Second},
 		{"ReadTimeout", cfg.Http.ReadTimeout, 15 * time.Second},
 		{"WriteTimeout", cfg.Http.WriteTimeout, 20 * time.Second},
+		{"HandlerTimeout", cfg.Http.HandlerTimeout, 18 * time.Second},
 		{"IdleTimeout", cfg.Http.IdleTimeout, 60 * time.Second},
 	}
 	for _, d := range durations {
@@ -176,6 +177,13 @@ func TestLoadRejectsInvalidHTTPTimeouts(t *testing.T) {
 		"read header timeout above read timeout": {"HTTP_READ_HEADER_TIMEOUT", "20s"},
 		"timeout below one second":               {"HTTP_IDLE_TIMEOUT", "500ms"},
 		"max header bytes too small":             {"HTTP_MAX_HEADER_BYTES", "1024"},
+		"handler timeout above write timeout":    {"HTTP_HANDLER_TIMEOUT", "25s"},
+		// ltfield, not ltefield, and this is the case that separates them. Equal
+		// means the handler's deadline and the connection's write deadline fire
+		// together and which one lands first is a race — so the 504 the wrapper
+		// writes may never make it onto a connection that is already being torn
+		// down. WriteTimeout has to keep room to write the timeout.
+		"handler timeout equal to write timeout": {"HTTP_HANDLER_TIMEOUT", "20s"},
 	}
 
 	for name, tt := range tests {

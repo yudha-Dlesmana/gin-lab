@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"gin-boilerplate/internal/logging"
 
@@ -72,6 +73,44 @@ func TestLoggerRecordsRequest(t *testing.T) {
 	}
 	if attrs["request_id"] == "" {
 		t.Error("record carries no request ID")
+	}
+}
+
+// The status this line reports is the one the client got, and on a timeout that
+// is not the one gin knows about: the 504 is written outside the engine, after
+// this defer has already read Writer.Status(). Left alone it logs 200 at INFO
+// for a request the client saw fail — invisible to every query that looks for
+// 5xx, which is the only place a timeout would ever be looked for.
+//
+// The level follows from the status, so getting the status right is what turns
+// the line into a WARN as well.
+func TestLoggerReportsATimedOutRequestAsGatewayTimeout(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	logs := useCapture(t)
+
+	engine := gin.New()
+	engine.Use(Logger())
+	engine.GET("/slow", func(c *gin.Context) { <-c.Request.Context().Done() })
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+
+	engine.ServeHTTP(
+		httptest.NewRecorder(),
+		httptest.NewRequest(http.MethodGet, "/slow", nil).WithContext(ctx),
+	)
+
+	if len(logs.records) != 1 {
+		t.Fatalf("len(records) = %d, want 1", len(logs.records))
+	}
+
+	if got := attrsOf(logs.records[0])["status"]; got != "504" {
+		t.Errorf("status = %q, want %q: the line reports what the handler left behind, "+
+			"not what the client received", got, "504")
+	}
+	if got := logs.records[0].Level; got != slog.LevelWarn {
+		t.Errorf("level = %v, want %v: a timeout that logs at INFO is a failure nothing "+
+			"will ever query for", got, slog.LevelWarn)
 	}
 }
 

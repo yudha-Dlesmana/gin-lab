@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"gin-boilerplate/internal/http/reqctx"
 	"log/slog"
 	"net/http"
 	"time"
@@ -17,8 +18,12 @@ func Logger() gin.HandlerFunc {
 		query := gctx.Request.URL.RawQuery
 
 		defer func() {
-			status := gctx.Writer.Status()
 			ctx := gctx.Request.Context()
+
+			status := gctx.Writer.Status()
+			if reqctx.TimedOut(ctx) {
+				status = http.StatusGatewayTimeout
+			}
 
 			attrs := []any{
 				slog.String("method", method),

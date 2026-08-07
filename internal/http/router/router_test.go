@@ -2,7 +2,9 @@ package router
 
 import (
 	"context"
+	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/logging"
 	"gin-boilerplate/internal/metrics"
 	"io"
@@ -11,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel"
@@ -44,11 +47,13 @@ func silenceLogs(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 }
 
-func statusFor(t *testing.T, engine *gin.Engine, path string) int {
+// Takes an http.Handler rather than a *gin.Engine: New returns the engine
+// already wrapped, and both shapes have to be reachable from the same helper.
+func statusFor(t *testing.T, h http.Handler, path string) int {
 	t.Helper()
 
 	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 
 	return rec.Code
 }
@@ -57,7 +62,7 @@ func TestModulesMountUnderTheAPIBasePath(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
 
-	engine := New(Options{
+	engine := newEngine(Options{
 		Config: config.AppConfig{Env: "production"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})
@@ -72,13 +77,91 @@ func TestModulesMountUnderTheAPIBasePath(t *testing.T) {
 	}
 }
 
+// slowModule keeps working after its deadline fires, which is what a handler
+// that ignores its context looks like from the outside — and the only shape
+// that can tell a bounded request apart from one that merely reports a timeout
+// once the work happens to finish.
+type slowModule struct {
+	hold time.Duration
+}
+
+func (slowModule) Prefix() string { return "/slow" }
+func (s slowModule) RegisterRoutes(g *gin.RouterGroup) {
+	g.GET("/ping", func(c *gin.Context) {
+		<-c.Request.Context().Done()
+		time.Sleep(s.hold)
+		c.Status(http.StatusOK)
+	})
+}
+
+// The only thing that proves New returns the engine already wrapped. gin cannot
+// cancel a handler, so without the wrapper this request runs to completion and
+// answers 200.
+//
+// The status alone is not the assertion. A wrapper that answered 504 only once
+// the handler finally returned would satisfy it while leaving the client
+// waiting exactly as long as before — measured, that is what gin-contrib's
+// timeout does without an explicit Flush. So the deadline is asserted as a
+// duration, and the handler holds well past it on purpose.
+func TestNewBoundsTheRequestAtTheHandlerTimeout(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	silenceLogs(t)
+
+	const (
+		timeout = 200 * time.Millisecond
+		hold    = 600 * time.Millisecond
+	)
+
+	srv := httptest.NewServer(New(Options{
+		Config: config.AppConfig{Env: "production"},
+		API:    []Registrar{slowModule{hold: hold}},
+	}, timeout))
+	t.Cleanup(srv.Close)
+
+	// The client carries a deadline of its own, and it is not belt and braces.
+	// Remove the wrapper and the request context never gets a deadline at all,
+	// so the handler waits on a Done that only the client closing can reach:
+	// without this the failure is a hung test that ends at the package timeout
+	// instead of a message naming the cause.
+	client := &http.Client{Timeout: timeout + hold}
+
+	start := time.Now()
+	res, err := client.Get(srv.URL + "/api/v1/slow/ping")
+	if err != nil {
+		t.Fatalf("no response within %v: the handler was never bounded, so New is "+
+			"returning the engine unwrapped (%v)", client.Timeout, err)
+	}
+	elapsed := time.Since(start)
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+
+	if res.StatusCode != http.StatusGatewayTimeout {
+		t.Errorf("status = %d, want %d", res.StatusCode, http.StatusGatewayTimeout)
+	}
+	if elapsed > timeout+hold/2 {
+		t.Errorf("client waited %v for a %v deadline: the response is delivered when the "+
+			"handler finishes, not when the deadline fires", elapsed.Round(time.Millisecond), timeout)
+	}
+	if got := res.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+		t.Errorf("Content-Type = %q, want application/json: net/http sniffed the body", got)
+	}
+	if res.Header.Get(middleware.HeaderRequestID) == "" {
+		t.Error("no X-Request-Id on the timeout response: the header was set inside the engine, " +
+			"where it never reaches the wire")
+	}
+	if !strings.Contains(string(body), string(apperror.CodeDeadlineExceeded)) {
+		t.Errorf("body = %s, want the error envelope carrying %s",
+			body, apperror.CodeDeadlineExceeded)
+	}
+}
+
 func TestDuplicatePrefixPanics(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	defer func() {
 		r := recover()
 		if r == nil {
-			t.Fatal("New did not panic on duplicate prefix")
+			t.Fatal("newEngine did not panic on duplicate prefix")
 		}
 		msg, ok := r.(string)
 		if !ok || !strings.Contains(msg, "/dup") {
@@ -86,7 +169,7 @@ func TestDuplicatePrefixPanics(t *testing.T) {
 		}
 	}()
 
-	New(Options{
+	newEngine(Options{
 		Config: config.AppConfig{Env: "production"},
 		API: []Registrar{
 			fakeModule{prefix: "/dup"},
@@ -99,11 +182,11 @@ func TestSwaggerOnlyInDevelopment(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
 
-	prod := New(Options{Config: config.AppConfig{Env: "production"}})
+	prod := newEngine(Options{Config: config.AppConfig{Env: "production"}})
 	if got := statusFor(t, prod, "/swagger/index.html"); got != http.StatusNotFound {
 		t.Errorf("swagger reachable in production: status %d, want %d", got, http.StatusNotFound)
 	}
-	dev := New(Options{Config: config.AppConfig{Env: "development"}})
+	dev := newEngine(Options{Config: config.AppConfig{Env: "development"}})
 	if got := statusFor(t, dev, "/swagger/index.html"); got == http.StatusNotFound {
 		t.Error("swagger is not served in development")
 	}
@@ -127,7 +210,7 @@ func TestAdminModulesStayOffThePublicEngine(t *testing.T) {
 		t.Errorf("admin engine: GET /health/ping = %d, want %d", got, http.StatusOK)
 	}
 
-	public := New(Options{
+	public := newEngine(Options{
 		Config: config.AppConfig{Env: "production"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})
@@ -175,7 +258,7 @@ func TestPublicTrafficReachesTheRegistry(t *testing.T) {
 	silenceLogs(t)
 
 	m := metrics.New()
-	public := New(Options{
+	public := newEngine(Options{
 		Config:  config.AppConfig{Env: "production"},
 		API:     []Registrar{fakeModule{prefix: "/thing"}},
 		Metrics: m,
@@ -227,8 +310,8 @@ func TestTheRecorderReachesOnlyThePublicEngine(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
 
-	plain := New(Options{Config: config.AppConfig{Env: "production"}})
-	instrumented := New(Options{
+	plain := newEngine(Options{Config: config.AppConfig{Env: "production"}})
+	instrumented := newEngine(Options{
 		Config:  config.AppConfig{Env: "production"},
 		Metrics: metrics.New(),
 	})
@@ -248,7 +331,7 @@ func TestNilMetricsLeavesTheRouterUsable(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
 
-	engine := New(Options{
+	engine := newEngine(Options{
 		Config: config.AppConfig{Env: "production"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})
@@ -316,7 +399,7 @@ func traced(t *testing.T) (*tracetest.SpanRecorder, *captureLogs) {
 }
 
 func tracedEngine(mods ...Registrar) *gin.Engine {
-	return New(Options{
+	return newEngine(Options{
 		Config:  config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:     mods,
 		Tracing: true,
@@ -450,7 +533,7 @@ func TestTracingDisabledProducesNoSpanAndNoTraceID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, logs := traced(t)
 
-	engine := New(Options{
+	engine := newEngine(Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})

@@ -86,6 +86,41 @@ func TestOurOwnTimeoutIsStillAnOutage(t *testing.T) {
 	}
 }
 
+// The third case, and the one the handler timeout created. A deadline on the
+// caller's context is this service running out of time, not the caller walking
+// away and not the peer being slow — so it is neither 499 nor 503. Answering
+// 499 would file every handler timeout under "mobile client lost signal", which
+// is the exact misreading the 499 mapping was written to end, and it stays
+// below 500 so nothing ever logs an error for it.
+func TestTheHandlersOwnDeadlineIsAGatewayTimeout(t *testing.T) {
+	srv, _ := serve(t, func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	})
+
+	client := newClient(srv.URL, func(c *config.OutboundConfig) {
+		c.MaxAttempts = 1
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer cancel()
+
+	err := client.JSON(ctx, http.MethodGet, "/hang", nil, nil)
+
+	if got := codeOf(t, err); got != apperror.CodeDeadlineExceeded {
+		t.Errorf("code = %q, want %q: our own deadline is not the caller hanging up",
+			got, apperror.CodeDeadlineExceeded)
+	}
+
+	var appErr *apperror.Error
+	errors.As(err, &appErr)
+	if appErr.HTTPStatus() != http.StatusGatewayTimeout {
+		t.Errorf("status = %d, want %d", appErr.HTTPStatus(), http.StatusGatewayTimeout)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Error("the cause was dropped, so the log line cannot say why the call ended")
+	}
+}
+
 // Without a limit the decoder follows the peer wherever it goes: a broken
 // service, or a proxy answering with an unbounded error page, becomes this
 // service's out-of-memory. Measured before the limit existed — a 64 MiB body

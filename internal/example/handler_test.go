@@ -5,9 +5,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/http/router"
-
 	"github.com/gin-gonic/gin"
 )
 
@@ -66,6 +63,24 @@ func TestFirstPageStartsAtOffsetZero(t *testing.T) {
 	}
 }
 
+// mounted returns the module's routes on a bare engine, under the same base
+// path the router mounts them at.
+//
+// It stopped going through router.New once that started returning the handler
+// already wrapped in its timeout: an http.Handler has no Routes() to read, and
+// the engine is deliberately unreachable from outside the package. Nothing is
+// lost here — what these two tests own is the shape RegisterRoutes produces,
+// and that modules land under /api/v1 at all is router's own test.
+func mounted(t *testing.T) *gin.Engine {
+	t.Helper()
+
+	h := NewHandler(nil)
+	engine := gin.New()
+	h.RegisterRoutes(engine.Group("/api/v1").Group(h.Prefix()))
+
+	return engine
+}
+
 // Registering the collection under "/" instead of "" would make the routes
 // /examples/, leaving bare /examples to a 301 — the same trap the /metrics
 // registrar has. Routes are asserted rather than served because Service holds
@@ -74,10 +89,7 @@ func TestFirstPageStartsAtOffsetZero(t *testing.T) {
 func TestRoutesAreRegisteredWithoutATrailingSlash(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	engine := router.New(router.Options{
-		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
-		API:    []router.Registrar{NewHandler(nil)},
-	})
+	engine := mounted(t)
 
 	got := make(map[string]bool)
 	for _, r := range engine.Routes() {
@@ -105,10 +117,7 @@ func TestRoutesAreRegisteredWithoutATrailingSlash(t *testing.T) {
 func TestAvatarRouteIsNotSwallowedByTheIDRoute(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	engine := router.New(router.Options{
-		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
-		API:    []router.Registrar{NewHandler(nil)},
-	})
+	engine := mounted(t)
 
 	rec := httptest.NewRecorder()
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/examples/abc/ava", nil))

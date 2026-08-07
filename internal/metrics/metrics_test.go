@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -95,6 +96,36 @@ func TestRecordsMethodRouteAndStatus(t *testing.T) {
 	}
 	if h.GetSampleCount() != 2 {
 		t.Errorf("sample count = %d, want 2", h.GetSampleCount())
+	}
+}
+
+// The 504 a timed-out request answers is written outside the engine, after this
+// middleware's defer has already read Writer.Status() — which is 200 when the
+// handler wrote nothing at all. Recorded that way, every timeout is a success
+// as far as an error-rate alert is concerned.
+//
+// The silent way to get the fix wrong is to read the deadline off the
+// *gin.Context rather than the request's. It compiles, because gin.Context
+// satisfies context.Context, and it is always false: Err() returns nil unless
+// engine.ContextWithFallback is set, and nothing sets it. The label goes back
+// to 200 and no test that only reads the log would notice.
+func TestATimedOutRequestIsRecordedAsGatewayTimeout(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	m := New()
+	engine := recorded(m)
+	engine.GET("/slow", func(c *gin.Context) { <-c.Request.Context().Done() })
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/slow", nil).WithContext(ctx))
+
+	got := series(t, m)
+	if _, ok := got["method=GET,path=/slow,status=504"]; !ok {
+		t.Errorf("series keys = %v, want status=504: the timeout was recorded as whatever "+
+			"status the handler happened to leave behind", keysOf(got))
 	}
 }
 

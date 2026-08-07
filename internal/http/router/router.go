@@ -8,6 +8,7 @@ import (
 	"gin-boilerplate/internal/metrics"
 	"net/http"
 	"strings"
+	"time"
 
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -25,7 +26,11 @@ type Options struct {
 	Tracing bool
 }
 
-func New(opts Options) *gin.Engine {
+func New(opts Options, handlerTimeout time.Duration) http.Handler {
+	return middleware.Timeout(newEngine(opts), handlerTimeout)
+}
+
+func newEngine(opts Options) *gin.Engine {
 	engine := gin.New()
 	_ = engine.SetTrustedProxies(nil)
 

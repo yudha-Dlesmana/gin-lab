@@ -47,6 +47,10 @@ func Unavailable(msg string, cause error) *Error {
 	return Wrap(CodeUnavailable, msg, cause)
 }
 
+func DeadlineExceeded(msg string, cause error) *Error {
+	return Wrap(CodeDeadlineExceeded, msg, cause)
+}
+
 func Canceled(msg string, cause error) *Error {
 	return Wrap(CodeCanceled, msg, cause)
 }
