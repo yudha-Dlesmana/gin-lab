@@ -38,6 +38,4 @@ jobs:
       
       - name: Docs are in sync with the routes
         run: |
-          make docs
-          git diff --exit-code docs/
-          test -z "$(git status --porcelain docs/)"
+          make docs-check
