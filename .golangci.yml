@@ -15,9 +15,7 @@ linters:
     errcheck:
       exclude-functions:
         - (io.Closer).Close
-        - (*os.File).Close
-        - (io. ReadCloser).Close
-
+        
   exclusions:
     rules:
       # noctx wants ListenConfig.Listen and NewRequestWithContext. Both are the
