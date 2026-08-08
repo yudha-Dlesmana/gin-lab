@@ -1,4 +1,3 @@
-# BUILDER
 FROM golang:1.25-alpine AS build
 WORKDIR /src
 
@@ -11,7 +10,6 @@ RUN CGO_ENABLED=0 go build -trimpath \
   -ldflags="-s -w -X main.version=${VERSION}" \
   -o /out/server ./cmd/server
 
-# RUNNER
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates \
   && adduser -D -u 10001 app
