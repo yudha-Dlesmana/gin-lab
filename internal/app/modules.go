@@ -7,6 +7,7 @@ import (
 	"gin-boilerplate/internal/http/router"
 	"gin-boilerplate/internal/httpclient"
 	"gin-boilerplate/internal/metrics"
+	"gin-boilerplate/internal/profiling"
 )
 
 type modules struct {
@@ -22,6 +23,9 @@ func (a *App) buildModules(c *connections, cfg config.Config) modules {
 		health.NewRedisChecker(c.redis),
 		health.NewMinioChecker(c.minio, cfg.Minio.Bucket),
 	)
+	metricSvc := metrics.New()
+	profiling.Apply(cfg.Profiling)
+
 	downstreamClient := httpclient.New(cfg.Outbound, cfg.Downstream.ExampleURL)
 	a.closers = append(a.closers, downstreamClient.Close)
 
@@ -31,12 +35,12 @@ func (a *App) buildModules(c *connections, cfg config.Config) modules {
 		example.NewStorage(c.minio, cfg.Minio.Bucket),
 		example.NewDownstream(downstreamClient),
 	)
-	metricSvc := metrics.New()
 
 	return modules{
 		admin: []router.Registrar{
 			health.NewHandler(healthSvc),
 			metrics.NewHandler(metricSvc),
+			profiling.NewHandler(),
 		},
 		api: []router.Registrar{
 			example.NewHandler(exampleSvc),

@@ -271,3 +271,54 @@ func TestLoadRejectsSampleRatioOutOfRange(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadLeavesTheProfilersOff(t *testing.T) {
+	setRequiredEnv(t)
+
+	cfg, err := Load(version)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Profiling.BlockProfileRate != 0 {
+		t.Errorf("BlockProfileRate = %d, want 0: the block profiler costs something for as long "+
+			"as it runs, so no service pays for it without asking",
+			cfg.Profiling.BlockProfileRate)
+	}
+	if cfg.Profiling.MutexProfileFraction != 0 {
+		t.Errorf("MutexProfileFraction = %d, want 0", cfg.Profiling.MutexProfileFraction)
+	}
+}
+
+func TestLoadReadsProfilingFromEnv(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("PPROF_BLOCK_PROFILE_RATE", "10000")
+	t.Setenv("PPROF_MUTEX_PROFILE_FRACTION", "100")
+
+	cfg, err := Load(version)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Profiling.BlockProfileRate != 10000 {
+		t.Errorf("BlockProfileRate = %d, want 10000", cfg.Profiling.BlockProfileRate)
+	}
+	if cfg.Profiling.MutexProfileFraction != 100 {
+		t.Errorf("MutexProfileFraction = %d, want 100", cfg.Profiling.MutexProfileFraction)
+	}
+}
+
+func TestLoadRejectsNegativeProfilingRates(t *testing.T) {
+	for _, key := range []string{"PPROF_BLOCK_PROFILE_RATE", "PPROF_MUTEX_PROFILE_FRACTION"} {
+		t.Run(key, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv(key, "-1")
+
+			if _, err := Load(version); err == nil {
+				t.Errorf("Load() = nil, want an error for %s=-1: a negative value does not mean "+
+					"off — runtime.SetMutexProfileFraction reads the rate in force and changes "+
+					"nothing, so the setting would silently do the opposite of what it says", key)
+			}
+		})
+	}
+}

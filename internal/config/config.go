@@ -24,6 +24,7 @@ type Config struct {
 	Downstream DownstreamConfig
 	Shutdown   ShutdownConfig
 	Tracing    TracingConfig
+	Profiling  ProfilingConfig
 	Postgres   PostgresConfig
 	Redis      RedisConfig
 	Minio      MinioConfig
@@ -63,6 +64,10 @@ type TracingConfig struct {
 	Enabled     bool    `mapstructure:"TRACING_ENABLED"`
 	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required_if=Enabled true,omitempty,http_url"`
 	SampleRatio float64 `mapstructure:"TRACING_SAMPLE_RATIO" validate:"gte=0,lte=1"`
+}
+type ProfilingConfig struct {
+	BlockProfileRate     int `mapstructure:"PPROF_BLOCK_PROFILE_RATE" validate:"gte=0"`
+	MutexProfileFraction int `mapstructure:"PPROF_MUTEX_PROFILE_FRACTION" validate:"gte=0"`
 }
 
 type Secret string
@@ -189,6 +194,9 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("TRACING_ENDPOINT", "http://localhost:4318")
 	vi.SetDefault("TRACING_SAMPLE_RATIO", 1.0)
 
+	vi.SetDefault("PPROF_BLOCK_PROFILE_RATE", 0)
+	vi.SetDefault("PPROF_MUTEX_PROFILE_FRACTION", 0)
+
 	vi.SetDefault("POSTGRES_HOST", "localhost")
 	vi.SetDefault("POSTGRES_PORT", "5432")
 	vi.SetDefault("POSTGRES_NAME", "boilerplate")
@@ -241,6 +249,11 @@ func Load(version string) (Config, error) {
 			Endpoint:    vi.GetString("TRACING_ENDPOINT"),
 			SampleRatio: vi.GetFloat64("TRACING_SAMPLE_RATIO"),
 		},
+		Profiling: ProfilingConfig{
+			BlockProfileRate:     vi.GetInt("PPROF_BLOCK_PROFILE_RATE"),
+			MutexProfileFraction: vi.GetInt("PPROF_MUTEX_PROFILE_FRACTION"),
+		},
+
 		Postgres: PostgresConfig{
 			Host:                  vi.GetString("POSTGRES_HOST"),
 			Port:                  vi.GetString("POSTGRES_PORT"),
