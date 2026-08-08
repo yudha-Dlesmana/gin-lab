@@ -18,6 +18,7 @@ import (
 )
 
 const apiBasePath = "/api/v1"
+const maxMultipartMemory = 1 << 20
 
 type Options struct {
 	Config  config.AppConfig
@@ -26,14 +27,18 @@ type Options struct {
 	Tracing bool
 }
 
-func New(opts Options, handlerTimeout time.Duration) http.Handler {
-	return middleware.Timeout(newEngine(opts), handlerTimeout)
+func New(opts Options, handlerTimeout time.Duration, maxBodyBytes int64) http.Handler {
+	return middleware.MaxBody(
+		middleware.Timeout(newEngine(opts), handlerTimeout),
+		maxBodyBytes,
+	)
 }
 
 func newEngine(opts Options) *gin.Engine {
 	engine := gin.New()
 	_ = engine.SetTrustedProxies(nil)
 
+	engine.MaxMultipartMemory = maxMultipartMemory
 	mw := []gin.HandlerFunc{middleware.RequestID()}
 	if opts.Tracing {
 		mw = append(mw, otelgin.Middleware(opts.Config.Name,

@@ -23,6 +23,7 @@ const (
 	CodeUnavailable      Code = "UNAVAILABLE"
 	CodeDeadlineExceeded Code = "DEADLINE_EXCEEDED"
 	CodeCanceled         Code = "CANCELED"
+	CodePayloadTooLarge  Code = "PAYLOAD_TOO_LARGE"
 )
 
 var httpStatus = map[Code]int{
@@ -35,6 +36,7 @@ var httpStatus = map[Code]int{
 	CodeInternal:         http.StatusInternalServerError,
 	CodeUnavailable:      http.StatusServiceUnavailable,
 	CodeDeadlineExceeded: http.StatusGatewayTimeout,
+	CodePayloadTooLarge:  http.StatusRequestEntityTooLarge,
 	CodeCanceled:         499,
 }
 

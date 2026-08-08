@@ -1,14 +1,19 @@
 package router
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/http/bind"
 	"gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/http/response"
 	"gin-boilerplate/internal/logging"
 	"gin-boilerplate/internal/metrics"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -75,6 +80,189 @@ func TestModulesMountUnderTheAPIBasePath(t *testing.T) {
 	}
 }
 
+type bindingModule struct{}
+
+func (bindingModule) Prefix() string { return "/thing" }
+func (bindingModule) RegisterRoutes(g *gin.RouterGroup) {
+	g.POST("/json", func(c *gin.Context) {
+		var payload struct {
+			Name string `json:"name" binding:"required"`
+		}
+		if err := c.ShouldBindJSON(&payload); err != nil {
+			response.Error(c, bind.Error(err))
+
+			return
+		}
+		c.Status(http.StatusOK)
+	})
+	g.POST("/upload", func(c *gin.Context) {
+		if _, err := c.FormFile("file"); err != nil {
+			response.Error(c, bind.Error(err))
+
+			return
+		}
+		c.Status(http.StatusOK)
+	})
+}
+
+const testBodyLimit = 256
+
+type envelope struct {
+	Error struct {
+		Code    apperror.Code `json:"code"`
+		Message string        `json:"message"`
+	} `json:"error"`
+}
+
+type apiWire struct {
+	status int
+	closed bool
+	body   envelope
+}
+
+func postThrough(t *testing.T, path, contentType string, body io.Reader) apiWire {
+	t.Helper()
+
+	srv := httptest.NewServer(New(Options{
+		Config: config.AppConfig{Env: "production"},
+		API:    []Registrar{bindingModule{}},
+	}, time.Minute, testBodyLimit))
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+path, body)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", contentType)
+
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("no response: %v", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("read response body: %v", err)
+	}
+
+	var got envelope
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatalf("response is not the error envelope (%v): %s", err, raw)
+		}
+	}
+
+	return apiWire{status: res.StatusCode, closed: res.Close, body: got}
+}
+
+func TestOversizeJSONIsRejectedAsTooLargeNotAsMalformed(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	silenceLogs(t)
+
+	payload, err := json.Marshal(map[string]string{
+		"name": strings.Repeat("a", testBodyLimit),
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	got := postThrough(t, "/api/v1/thing/json", "application/json", bytes.NewReader(payload))
+
+	if got.status != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d, want %d", got.status, http.StatusRequestEntityTooLarge)
+	}
+	if got.body.Error.Code != apperror.CodePayloadTooLarge {
+		t.Errorf("code = %q, want %q: the JSON was well formed and only too long, so telling "+
+			"the caller it is malformed sends them looking for a bug they do not have",
+			got.body.Error.Code, apperror.CodePayloadTooLarge)
+	}
+	if !got.closed {
+		t.Error("the 413 did not close the connection: MaxBody is no longer the outermost " +
+			"wrapper in New, so MaxBytesReader received a wrapped ResponseWriter and the " +
+			"server never learned to stop reading")
+	}
+}
+
+func TestBodyUnderTheLimitStillBinds(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	silenceLogs(t)
+
+	got := postThrough(t, "/api/v1/thing/json", "application/json",
+		strings.NewReader(`{"name":"ok"}`))
+
+	if got.status != http.StatusOK {
+		t.Errorf("status = %d (%s), want %d: the limit rejects ordinary requests",
+			got.status, got.body.Error.Code, http.StatusOK)
+	}
+}
+
+func TestMalformedJSONUnderTheLimitStaysAValidationError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	silenceLogs(t)
+
+	got := postThrough(t, "/api/v1/thing/json", "application/json",
+		strings.NewReader(`{"name":`))
+
+	if got.status != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want %d", got.status, http.StatusUnprocessableEntity)
+	}
+	if got.body.Error.Code != apperror.CodeValidation {
+		t.Errorf("code = %q, want %q: the MaxBytesError branch swallowed every binding error",
+			got.body.Error.Code, apperror.CodeValidation)
+	}
+}
+
+func multipartBody(t *testing.T, size int) (string, io.Reader) {
+	t.Helper()
+
+	buf := &bytes.Buffer{}
+	w := multipart.NewWriter(buf)
+
+	part, err := w.CreateFormFile("file", "avatar.png")
+	if err != nil {
+		t.Fatalf("create form file: %v", err)
+	}
+	if _, err := part.Write(bytes.Repeat([]byte("a"), size)); err != nil {
+		t.Fatalf("write part: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("close writer: %v", err)
+	}
+
+	return w.FormDataContentType(), buf
+}
+
+func TestOversizeUploadIsRejectedAsTooLarge(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	silenceLogs(t)
+
+	contentType, body := multipartBody(t, testBodyLimit)
+	got := postThrough(t, "/api/v1/thing/upload", contentType, body)
+
+	if got.status != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d, want %d: ParseMultipartForm buried the MaxBytesError instead of "+
+			"passing it through, so bind.Error needs a second branch for this path",
+			got.status, http.StatusRequestEntityTooLarge)
+	}
+	if got.body.Error.Code != apperror.CodePayloadTooLarge {
+		t.Errorf("code = %q, want %q", got.body.Error.Code, apperror.CodePayloadTooLarge)
+	}
+}
+
+func TestMultipartMemoryIsCappedBelowGinsDefault(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	const ginDefault = 32 << 20
+
+	got := newEngine(Options{Config: config.AppConfig{Env: "production"}}).MaxMultipartMemory
+	if got != maxMultipartMemory {
+		t.Errorf("MaxMultipartMemory = %d, want %d: dropping the assignment restores gin's %d "+
+			"default, so every concurrent upload holds that much in RAM before spilling to disk",
+			got, int64(maxMultipartMemory), ginDefault)
+	}
+}
+
 type slowModule struct {
 	hold time.Duration
 }
@@ -93,14 +281,15 @@ func TestNewBoundsTheRequestAtTheHandlerTimeout(t *testing.T) {
 	silenceLogs(t)
 
 	const (
-		timeout = 200 * time.Millisecond
-		hold    = 600 * time.Millisecond
+		timeout  = 200 * time.Millisecond
+		hold     = 600 * time.Millisecond
+		maxbytes = 8388608
 	)
 
 	srv := httptest.NewServer(New(Options{
 		Config: config.AppConfig{Env: "production"},
 		API:    []Registrar{slowModule{hold: hold}},
-	}, timeout))
+	}, timeout, maxbytes))
 	t.Cleanup(srv.Close)
 
 	client := &http.Client{Timeout: timeout + hold}

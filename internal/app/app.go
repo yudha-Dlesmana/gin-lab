@@ -60,7 +60,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		API:     mod.api,
 		Metrics: mod.metrics,
 		Tracing: cfg.Tracing.Enabled,
-	}, cfg.Http.HandlerTimeout)
+	}, cfg.Http.HandlerTimeout, cfg.Http.MaxBodyBytes)
 
 	adminHandler := router.NewAdmin(mod.admin)
 

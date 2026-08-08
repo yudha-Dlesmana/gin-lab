@@ -4,6 +4,7 @@ import (
 	"errors"
 	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/validation"
+	"net/http"
 
 	"github.com/gin-gonic/gin/binding"
 	ut "github.com/go-playground/universal-translator"
@@ -51,8 +52,14 @@ func message(fe validator.FieldError) string {
 }
 
 func Error(err error) error {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return apperror.PayloadTooLarge("request body too large", err)
+	}
+
 	if field := FieldErrors(err); len(field) > 0 {
 		return apperror.ValidationFields("request validation failed", field)
 	}
+
 	return apperror.Wrap(apperror.CodeValidation, "malformed request body", err)
 }

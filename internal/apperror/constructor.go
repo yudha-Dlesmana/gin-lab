@@ -51,6 +51,10 @@ func DeadlineExceeded(msg string, cause error) *Error {
 	return Wrap(CodeDeadlineExceeded, msg, cause)
 }
 
+func PayloadTooLarge(msg string, cause error) *Error {
+	return Wrap(CodePayloadTooLarge, msg, cause)
+}
+
 func Canceled(msg string, cause error) *Error {
 	return Wrap(CodeCanceled, msg, cause)
 }

@@ -43,6 +43,7 @@ type HttpConfig struct {
 	HandlerTimeout    time.Duration `mapstructure:"HTTP_HANDLER_TIMEOUT" validate:"required,gtedur=1s,ltfield=WriteTimeout"`
 	IdleTimeout       time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT" validate:"required,gtedur=1s"`
 	MaxHeaderBytes    int           `mapstructure:"HTTP_MAX_HEADER_BYTES" validate:"required,gte=4096"`
+	MaxBodyBytes      int64         `mapstructure:"HTTP_MAX_BODY_BYTES" validate:"required,gte=1024"`
 }
 type OutboundConfig struct {
 	Timeout         time.Duration `mapstructure:"OUTBOUND_TIMEOUT" validate:"required,gtedur=100ms"`
@@ -171,6 +172,7 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("HTTP_HANDLER_TIMEOUT", "18s")
 	vi.SetDefault("HTTP_IDLE_TIMEOUT", "60s")
 	vi.SetDefault("HTTP_MAX_HEADER_BYTES", 1<<20)
+	vi.SetDefault("HTTP_MAX_BODY_BYTES", 8<<20)
 
 	vi.SetDefault("OUTBOUND_TIMEOUT", "5s")
 	vi.SetDefault("OUTBOUND_MAX_ATTEMPTS", "3")
@@ -218,6 +220,7 @@ func Load(version string) (Config, error) {
 			HandlerTimeout:    vi.GetDuration("HTTP_HANDLER_TIMEOUT"),
 			IdleTimeout:       vi.GetDuration("HTTP_IDLE_TIMEOUT"),
 			MaxHeaderBytes:    vi.GetInt("HTTP_MAX_HEADER_BYTES"),
+			MaxBodyBytes:      vi.GetInt64("HTTP_MAX_BODY_BYTES"),
 		},
 		Outbound: OutboundConfig{
 			Timeout:         vi.GetDuration("OUTBOUND_TIMEOUT"),
