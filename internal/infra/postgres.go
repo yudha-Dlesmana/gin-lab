@@ -108,7 +108,7 @@ func (l gormLogger) Trace(
 	attrs := []any{
 		slog.String("component", "gorm"),
 		slog.String("sql", placeholder.ReplaceAllString(sql, "$$$1")),
-		slog.Duration("elapsed", elapsed),
+		slog.String("elapsed", elapsed.String()),
 		slog.Int64("rows", rows),
 	}
 

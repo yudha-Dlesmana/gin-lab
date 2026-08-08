@@ -1,9 +1,13 @@
 package infra
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/uptrace/opentelemetry-go-extra/otelgorm"
 	"go.opentelemetry.io/otel"
@@ -11,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // tracedGorm builds the plugin the way NewPostgres does, against no database at
@@ -120,5 +125,54 @@ func TestQuerySpansCarryTheStatementWithoutItsValues(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToUpper(statement), "SELECT") {
 		t.Errorf("db.statement = %q, want the statement shape to survive masking", statement)
+	}
+}
+
+// captureJSON installs a JSON handler and returns the lines it collects.
+// JSON on purpose: a TextHandler renders a duration as 92.402454ms whatever the
+// attribute is, so the difference this test exists for is invisible under it —
+// and JSON is the only format production writes.
+func captureJSON(t *testing.T) *bytes.Buffer {
+	t.Helper()
+
+	buf := &bytes.Buffer{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	return buf
+}
+
+// The slow-query line is where elapsed is actually read: latency says the
+// request was slow, elapsed says which query made it so, and comparing the two
+// is the first move anyone makes. A raw nanosecond count on one side of that
+// comparison is the same defect the access log's latency had — invisible in
+// development, because only JSON renders slog.Duration as a bare number.
+func TestGormElapsedStatesItsUnit(t *testing.T) {
+	buf := captureJSON(t)
+
+	l := gormLogger{level: logger.Warn, slowThreshold: time.Millisecond}
+	l.Trace(
+		context.Background(),
+		time.Now().Add(-2*time.Second),
+		func() (string, int64) { return "SELECT 1", 1 },
+		nil,
+	)
+
+	var line map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
+		t.Fatalf("unmarshal %s: %v", buf.String(), err)
+	}
+	if line["msg"] != "slow query" {
+		t.Fatalf("msg = %v, want the slow query line: %s", line["msg"], buf.String())
+	}
+
+	elapsed, ok := line["elapsed"].(string)
+	if !ok {
+		t.Fatalf("elapsed = %#v, want a string: slog.Duration writes raw nanoseconds in "+
+			"JSON and nothing on the line says so", line["elapsed"])
+	}
+	if _, err := time.ParseDuration(elapsed); err != nil {
+		t.Errorf("elapsed = %q, want something time.ParseDuration accepts", elapsed)
 	}
 }
