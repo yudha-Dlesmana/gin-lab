@@ -2,17 +2,19 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"gin-boilerplate/internal/app"
-	"gin-boilerplate/internal/config"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"gin-boilerplate/internal/app"
+	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/logging"
 )
+
+var version = "dev"
 
 // @title						Gin Boilerplate API
 // @version						0.1
@@ -28,7 +30,7 @@ func main() {
 }
 
 func run() error {
-	cfg, err := config.Load()
+	cfg, err := config.Load(version)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
@@ -47,12 +49,15 @@ func run() error {
 
 	srvErr := make(chan error, 1)
 	go func() {
-		if err := a.Run(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := a.Run(); err != nil {
 			srvErr <- err
 		}
 	}()
 
-	slog.Info("listening", slog.String("addr", cfg.App.Addr()))
+	slog.Info("listening",
+		slog.String("addr", cfg.App.Addr()),
+		slog.String("admin_addr", cfg.App.AdminAddr()),
+	)
 
 	var runErr error
 	select {
@@ -60,7 +65,7 @@ func run() error {
 	case <-ctx.Done():
 		slog.Info("shutting down")
 	}
-	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), cfg.Shutdown.Timeout)
 	defer cancelShutdown()
 
 	if err := a.Shutdown(shutdownCtx); err != nil {
@@ -81,5 +86,8 @@ func setupLogger(cfg config.AppConfig) {
 		handler = slog.NewJSONHandler(os.Stdout, opts)
 	}
 
-	slog.SetDefault(slog.New(handler))
+	slog.SetDefault(slog.New(logging.New(handler)).With(
+		slog.String("service", cfg.Name),
+		slog.String("version", cfg.Version),
+	))
 }

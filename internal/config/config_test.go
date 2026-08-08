@@ -9,9 +9,11 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 const secretValue = "not-a-real-secret"
+const version = "dev"
 
 func TestSecretRedactedByFmt(t *testing.T) {
 	s := Secret(secretValue)
@@ -106,5 +108,176 @@ func TestDSNEscapesSpecialCharacters(t *testing.T) {
 	}
 	if mode := parsed.Query().Get("sslmode"); mode != "disable" {
 		t.Errorf("sslmode = %q, want %q", mode, "disable")
+	}
+}
+
+func setRequiredEnv(t *testing.T) {
+	t.Helper()
+
+	t.Setenv("POSTGRES_USER", "app")
+	t.Setenv("POSTGRES_PASSWORD", secretValue)
+	t.Setenv("MINIO_ACCESS_KEY", "access")
+	t.Setenv("MINIO_SECRET_KEY", secretValue)
+}
+
+func TestLoadAppliesHTTPDefaults(t *testing.T) {
+	setRequiredEnv(t)
+
+	cfg, err := Load(version)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	durations := []struct {
+		name string
+		got  time.Duration
+		want time.Duration
+	}{
+		{"ReadHeaderTimeout", cfg.Http.ReadHeaderTimeout, 5 * time.Second},
+		{"ReadTimeout", cfg.Http.ReadTimeout, 15 * time.Second},
+		{"WriteTimeout", cfg.Http.WriteTimeout, 20 * time.Second},
+		{"HandlerTimeout", cfg.Http.HandlerTimeout, 18 * time.Second},
+		{"IdleTimeout", cfg.Http.IdleTimeout, 60 * time.Second},
+	}
+	for _, d := range durations {
+		if d.got != d.want {
+			t.Errorf("%s = %v, want %v", d.name, d.got, d.want)
+		}
+	}
+
+	if cfg.Http.MaxHeaderBytes != 1<<20 {
+		t.Errorf("MaxHeaderBytes = %d, want %d", cfg.Http.MaxHeaderBytes, 1<<20)
+	}
+}
+
+func TestLoadReadsHTTPTimeoutsFromEnv(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("HTTP_READ_TIMEOUT", "30s")
+	t.Setenv("HTTP_WRITE_TIMEOUT", "45s")
+
+	cfg, err := Load(version)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Http.ReadTimeout != 30*time.Second {
+		t.Errorf("ReadTimeout = %v, want 30s", cfg.Http.ReadTimeout)
+	}
+	if cfg.Http.WriteTimeout != 45*time.Second {
+		t.Errorf("WriteTimeout = %v, want 45s", cfg.Http.WriteTimeout)
+	}
+}
+
+func TestLoadRejectsInvalidHTTPTimeouts(t *testing.T) {
+	tests := map[string]struct {
+		key   string
+		value string
+	}{
+		"write timeout below read timeout":       {"HTTP_WRITE_TIMEOUT", "5s"},
+		"read header timeout above read timeout": {"HTTP_READ_HEADER_TIMEOUT", "20s"},
+		"timeout below one second":               {"HTTP_IDLE_TIMEOUT", "500ms"},
+		"max header bytes too small":             {"HTTP_MAX_HEADER_BYTES", "1024"},
+		"handler timeout above write timeout":    {"HTTP_HANDLER_TIMEOUT", "25s"},
+		// ltfield, not ltefield, and this is the case that separates them. Equal
+		// means the handler's deadline and the connection's write deadline fire
+		// together and which one lands first is a race — so the 504 the wrapper
+		// writes may never make it onto a connection that is already being torn
+		// down. WriteTimeout has to keep room to write the timeout.
+		"handler timeout equal to write timeout": {"HTTP_HANDLER_TIMEOUT", "20s"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv(tt.key, tt.value)
+
+			if _, err := Load(version); err == nil {
+				t.Errorf("Load() = nil, want error for %s=%s", tt.key, tt.value)
+			}
+		})
+	}
+}
+
+func TestLoadAppliesTracingDefaults(t *testing.T) {
+	setRequiredEnv(t)
+
+	cfg, err := Load(version)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.Tracing.Enabled {
+		t.Error("tracing defaults to on, so a service with no collector spends its shutdown budget flushing to nothing")
+	}
+	if want := "http://localhost:4318"; cfg.Tracing.Endpoint != want {
+		t.Errorf("Endpoint = %q, want %q", cfg.Tracing.Endpoint, want)
+	}
+	if cfg.Tracing.SampleRatio != 1 {
+		t.Errorf("SampleRatio = %v, want 1", cfg.Tracing.SampleRatio)
+	}
+}
+
+func TestLoadReadsTracingFromEnv(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("TRACING_ENABLED", "true")
+	t.Setenv("TRACING_ENDPOINT", "http://tempo:4318")
+	t.Setenv("TRACING_SAMPLE_RATIO", "0.25")
+
+	cfg, err := Load(version)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if !cfg.Tracing.Enabled {
+		t.Error("Enabled = false, want true")
+	}
+	if want := "http://tempo:4318"; cfg.Tracing.Endpoint != want {
+		t.Errorf("Endpoint = %q, want %q", cfg.Tracing.Endpoint, want)
+	}
+	if cfg.Tracing.SampleRatio != 0.25 {
+		t.Errorf("SampleRatio = %v, want 0.25", cfg.Tracing.SampleRatio)
+	}
+}
+
+// The url tag would accept every scheme-less form here. url.Parse reads
+// "tempo:4318" as scheme "tempo" with opaque "4318" — a syntactically valid
+// URL — and WithEndpointURL then posts to "http:///v1/traces" with no host and
+// no log line at all. http_url is what closes that
+func TestLoadRejectsSchemelessTracingEndpoint(t *testing.T) {
+	for _, endpoint := range []string{"tempo:4318", "127.0.0.1:4318", "localhost:4318", "not a url"} {
+		t.Run(endpoint, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("TRACING_ENABLED", "true")
+			t.Setenv("TRACING_ENDPOINT", endpoint)
+
+			if _, err := Load(version); err == nil {
+				t.Errorf("Load() = nil, want an error for TRACING_ENDPOINT=%q", endpoint)
+			}
+		})
+	}
+}
+
+// Turning tracing off is not a reason to keep a broken endpoint around: it
+// would sit in .env looking fine until the day someone flips ENABLED to true
+func TestLoadRejectsABrokenEndpointEvenWhileTracingIsOff(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("TRACING_ENABLED", "false")
+	t.Setenv("TRACING_ENDPOINT", "tempo:4318")
+
+	if _, err := Load(version); err == nil {
+		t.Error("Load() = nil, want an error: a bad endpoint should fail before it is switched on")
+	}
+}
+
+func TestLoadRejectsSampleRatioOutOfRange(t *testing.T) {
+	for _, ratio := range []string{"-0.1", "1.1", "2"} {
+		t.Run(ratio, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("TRACING_SAMPLE_RATIO", ratio)
+
+			if _, err := Load(version); err == nil {
+				t.Errorf("Load() = nil, want an error for TRACING_SAMPLE_RATIO=%s", ratio)
+			}
+		})
 	}
 }

@@ -1,21 +1,15 @@
 package middleware
 
 import (
+	"gin-boilerplate/internal/http/reqctx"
 	"log/slog"
 	"net/http"
 	"time"
 
-	"gin-boilerplate/internal/http/reqctx"
-
 	"github.com/gin-gonic/gin"
 )
 
-func Logger(skipPaths ...string) gin.HandlerFunc {
-	skip := make(map[string]struct{}, len(skipPaths))
-	for _, p := range skipPaths {
-		skip[p] = struct{}{}
-	}
-
+func Logger() gin.HandlerFunc {
 	return func(gctx *gin.Context) {
 		start := time.Now()
 
@@ -24,20 +18,19 @@ func Logger(skipPaths ...string) gin.HandlerFunc {
 		query := gctx.Request.URL.RawQuery
 
 		defer func() {
-			if _, skipped := skip[path]; skipped {
-				return
-			}
+			ctx := gctx.Request.Context()
 
 			status := gctx.Writer.Status()
-			ctx := gctx.Request.Context()
+			if reqctx.TimedOut(ctx) {
+				status = http.StatusGatewayTimeout
+			}
 
 			attrs := []any{
 				slog.String("method", method),
 				slog.String("path", path),
 				slog.Int("status", status),
-				slog.Duration("latency", time.Since(start)),
+				slog.String("latency", time.Since(start).String()),
 				slog.String("ip", gctx.ClientIP()),
-				slog.String("request_id", reqctx.RequestID(ctx)),
 			}
 			if query != "" {
 				attrs = append(attrs, slog.String("query", query))

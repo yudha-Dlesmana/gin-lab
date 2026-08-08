@@ -16,7 +16,7 @@ tmp_dir = "tmp"
   stop_on_error = true
   log = "build-errors.log"
   send_interrupt = true
-  kill_delay = "2s"
+  kill_delay = "35s"
 
 [log]
   main_only = false

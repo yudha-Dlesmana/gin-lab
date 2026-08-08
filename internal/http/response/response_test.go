@@ -11,8 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// newContext builds a gin context backed by a recorder. Error reads
-// c.Request.Context(), so the request must be set.
 func newContext(t *testing.T) (*gin.Context, *httptest.ResponseRecorder) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -24,7 +22,6 @@ func newContext(t *testing.T) (*gin.Context, *httptest.ResponseRecorder) {
 	return c, rec
 }
 
-// silenceLogs discards slog output so failing-path tests stay readable.
 func silenceLogs(t *testing.T) {
 	t.Helper()
 
@@ -33,8 +30,6 @@ func silenceLogs(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 }
 
-// decode unmarshals the recorded body into a generic map so tests can assert
-// on the exact JSON keys, including absent ones.
 func decode(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 
@@ -46,7 +41,6 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	return out
 }
 
-// errorObject returns the "error" object, failing when the envelope is wrong.
 func errorObject(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 

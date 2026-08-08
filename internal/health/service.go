@@ -2,9 +2,18 @@ package health
 
 import (
 	"context"
+	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"go.opentelemetry.io/otel/trace"
 )
+
+var probeSpanContext = trace.NewSpanContext(trace.SpanContextConfig{
+	TraceID: trace.TraceID{1},
+	SpanID:  trace.SpanID{1},
+})
 
 type Checker interface {
 	Name() string
@@ -12,13 +21,15 @@ type Checker interface {
 }
 
 const (
-	StatusUp   = "up"
-	StatusDown = "down"
+	StatusUp       = "up"
+	StatusDown     = "down"
+	StatusDraining = "draining"
 )
 
 type Service struct {
 	checkers []Checker
 	timeout  time.Duration
+	draining atomic.Bool
 }
 
 func NewService(checkers ...Checker) *Service {
@@ -33,8 +44,11 @@ func (s *Service) Live() Report {
 }
 
 func (s *Service) Ready(ctx context.Context) Report {
-	results := make([]Result, len(s.checkers))
+	if s.draining.Load() {
+		return Report{Status: StatusDraining}
+	}
 
+	results := make([]Result, len(s.checkers))
 	var wg sync.WaitGroup
 	for i, c := range s.checkers {
 		wg.Add(1)
@@ -55,7 +69,11 @@ func (s *Service) Ready(ctx context.Context) Report {
 	return report
 }
 
+func (s *Service) Drain() { s.draining.Store(true) }
+
 func (s *Service) check(ctx context.Context, c Checker) Result {
+	ctx = trace.ContextWithSpanContext(ctx, probeSpanContext)
+
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
@@ -69,7 +87,10 @@ func (s *Service) check(ctx context.Context, c Checker) Result {
 	}
 	if err != nil {
 		res.Status = StatusDown
-		res.Error = err.Error()
+		slog.WarnContext(ctx, "health check failed",
+			slog.String("check", c.Name()),
+			slog.String("error", err.Error()),
+		)
 	}
 	return res
 }

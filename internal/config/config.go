@@ -18,15 +18,50 @@ import (
 )
 
 type Config struct {
-	App      AppConfig
-	Postgres PostgresConfig
-	Redis    RedisConfig
-	Minio    MinioConfig
+	App        AppConfig
+	Http       HttpConfig
+	Outbound   OutboundConfig
+	Downstream DownstreamConfig
+	Shutdown   ShutdownConfig
+	Tracing    TracingConfig
+	Postgres   PostgresConfig
+	Redis      RedisConfig
+	Minio      MinioConfig
 }
 
 type AppConfig struct {
-	Env  string `mapstructure:"ENV" validate:"required,oneof=development production"`
-	Port string `mapstructure:"PORT" validate:"required,numeric"`
+	Name      string `mapstructure:"SERVICE_NAME" validate:"required"`
+	Version   string `validate:"required"`
+	Env       string `mapstructure:"ENV" validate:"required,oneof=development production"`
+	Port      string `mapstructure:"PORT" validate:"required,numeric"`
+	AdminPort string `mapstructure:"ADMIN_PORT" validate:"required,numeric,nefield=Port"`
+}
+type HttpConfig struct {
+	ReadHeaderTimeout time.Duration `mapstructure:"HTTP_READ_HEADER_TIMEOUT" validate:"required,gtedur=1s,ltefield=ReadTimeout"`
+	ReadTimeout       time.Duration `mapstructure:"HTTP_READ_TIMEOUT" validate:"required,gtedur=1s"`
+	WriteTimeout      time.Duration `mapstructure:"HTTP_WRITE_TIMEOUT" validate:"required,gtedur=1s,gtefield=ReadTimeout"`
+	HandlerTimeout    time.Duration `mapstructure:"HTTP_HANDLER_TIMEOUT" validate:"required,gtedur=1s,ltfield=WriteTimeout"`
+	IdleTimeout       time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT" validate:"required,gtedur=1s"`
+	MaxHeaderBytes    int           `mapstructure:"HTTP_MAX_HEADER_BYTES" validate:"required,gte=4096"`
+}
+type OutboundConfig struct {
+	Timeout         time.Duration `mapstructure:"OUTBOUND_TIMEOUT" validate:"required,gtedur=100ms"`
+	MaxAttempts     int           `mapstructure:"OUTBOUND_MAX_ATTEMPTS" validate:"gte=1,lte=5"`
+	RetryBaseDelay  time.Duration `mapstructure:"OUTBOUND_RETRY_BASE_DELAY" validate:"required,gtedur=10ms"`
+	BreakerFailures uint32        `mapstructure:"OUTBOUND_BREAKER_FAILURES" validate:"gte=1"`
+	BreakerReset    time.Duration `mapstructure:"OUTBOUND_BREAKER_RESET" validate:"required,gtedur=1s"`
+}
+type DownstreamConfig struct {
+	ExampleURL string `mapstructure:"DOWNSTREAMS_EXAMPLE_URL" validate:"required,http_url"`
+}
+type ShutdownConfig struct {
+	DrainDelay time.Duration `mapstructure:"SHUTDOWN_DRAIN_DELAY" validate:"gtedur=0s,ltefield=Timeout"`
+	Timeout    time.Duration `mapstructure:"SHUTDOWN_TIMEOUT" validate:"required,gtedur=1s"`
+}
+type TracingConfig struct {
+	Enabled     bool    `mapstructure:"TRACING_ENABLED"`
+	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required_if=Enabled true,omitempty,http_url"`
+	SampleRatio float64 `mapstructure:"TRACING_SAMPLE_RATIO" validate:"gte=0,lte=1"`
 }
 
 type Secret string
@@ -45,16 +80,14 @@ type PostgresConfig struct {
 	SSLMode               string        `mapstructure:"POSTGRES_SSL_MODE" validate:"required,oneof=disable require verify-ca verify-full"`
 	MaxOpenConnections    int           `mapstructure:"POSTGRES_MAX_OPEN_CONNECTIONS" validate:"gte=1"`
 	MaxIdleConnections    int           `mapstructure:"POSTGRES_MAX_IDLE_CONNECTIONS" validate:"gte=0,ltefield=MaxOpenConnections"`
-	ConnectionMaxLifeTime time.Duration `mapstructure:"POSTGRES_CONNECTION_MAX_LIFETIME" validate:"gte=1s"`
+	ConnectionMaxLifeTime time.Duration `mapstructure:"POSTGRES_CONNECTION_MAX_LIFETIME" validate:"gtedur=1s"`
 }
-
 type RedisConfig struct {
 	Host     string `mapstructure:"REDIS_HOST" validate:"required"`
 	Port     string `mapstructure:"REDIS_PORT" validate:"required,numeric"`
 	Password Secret `mapstructure:"REDIS_PASSWORD"`
 	Db       int    `mapstructure:"REDIS_DB" validate:"gte=0,lte=15"`
 }
-
 type MinioConfig struct {
 	Endpoint  string `mapstructure:"MINIO_ENDPOINT" validate:"required"`
 	AccessKey string `mapstructure:"MINIO_ACCESS_KEY" validate:"required"`
@@ -65,6 +98,9 @@ type MinioConfig struct {
 
 func (c AppConfig) Addr() string {
 	return ":" + c.Port
+}
+func (c AppConfig) AdminAddr() string {
+	return ":" + c.AdminPort
 }
 func (c AppConfig) IsProduction() bool  { return c.Env == "production" }
 func (c AppConfig) IsDevelopment() bool { return c.Env == "development" }
@@ -109,7 +145,7 @@ func (c Config) validate(v *validator.Validate, trans ut.Translator) error {
 	return fmt.Errorf("\n%s", strings.Join(msgs, "\n"))
 }
 
-func Load() (Config, error) {
+func Load(version string) (Config, error) {
 	vi := viper.New()
 
 	vi.SetConfigFile(".env")
@@ -124,9 +160,32 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-
+	vi.SetDefault("SERVICE_NAME", "gin-boilerplate")
 	vi.SetDefault("ENV", "development")
 	vi.SetDefault("PORT", "8080")
+	vi.SetDefault("ADMIN_PORT", "8081")
+
+	vi.SetDefault("HTTP_READ_HEADER_TIMEOUT", "5s")
+	vi.SetDefault("HTTP_READ_TIMEOUT", "15s")
+	vi.SetDefault("HTTP_WRITE_TIMEOUT", "20s")
+	vi.SetDefault("HTTP_HANDLER_TIMEOUT", "18s")
+	vi.SetDefault("HTTP_IDLE_TIMEOUT", "60s")
+	vi.SetDefault("HTTP_MAX_HEADER_BYTES", 1<<20)
+
+	vi.SetDefault("OUTBOUND_TIMEOUT", "5s")
+	vi.SetDefault("OUTBOUND_MAX_ATTEMPTS", "3")
+	vi.SetDefault("OUTBOUND_RETRY_BASE_DELAY", "100ms")
+	vi.SetDefault("OUTBOUND_BREAKER_FAILURES", "5")
+	vi.SetDefault("OUTBOUND_BREAKER_RESET", "30s")
+
+	vi.SetDefault("DOWNSTREAMS_EXAMPLE_URL", "http://localhost:4000/api/v1")
+
+	vi.SetDefault("SHUTDOWN_DRAIN_DELAY", "5s")
+	vi.SetDefault("SHUTDOWN_TIMEOUT", "30s")
+
+	vi.SetDefault("TRACING_ENABLED", false)
+	vi.SetDefault("TRACING_ENDPOINT", "http://localhost:4318")
+	vi.SetDefault("TRACING_SAMPLE_RATIO", 1.0)
 
 	vi.SetDefault("POSTGRES_HOST", "localhost")
 	vi.SetDefault("POSTGRES_PORT", "5432")
@@ -146,8 +205,38 @@ func Load() (Config, error) {
 
 	cfg := Config{
 		App: AppConfig{
-			Env:  vi.GetString("ENV"),
-			Port: vi.GetString("PORT"),
+			Name:      vi.GetString("SERVICE_NAME"),
+			Version:   version,
+			Env:       vi.GetString("ENV"),
+			Port:      vi.GetString("PORT"),
+			AdminPort: vi.GetString("ADMIN_PORT"),
+		},
+		Http: HttpConfig{
+			ReadHeaderTimeout: vi.GetDuration("HTTP_READ_HEADER_TIMEOUT"),
+			ReadTimeout:       vi.GetDuration("HTTP_READ_TIMEOUT"),
+			WriteTimeout:      vi.GetDuration("HTTP_WRITE_TIMEOUT"),
+			HandlerTimeout:    vi.GetDuration("HTTP_HANDLER_TIMEOUT"),
+			IdleTimeout:       vi.GetDuration("HTTP_IDLE_TIMEOUT"),
+			MaxHeaderBytes:    vi.GetInt("HTTP_MAX_HEADER_BYTES"),
+		},
+		Outbound: OutboundConfig{
+			Timeout:         vi.GetDuration("OUTBOUND_TIMEOUT"),
+			MaxAttempts:     vi.GetInt("OUTBOUND_MAX_ATTEMPTS"),
+			RetryBaseDelay:  vi.GetDuration("OUTBOUND_RETRY_BASE_DELAY"),
+			BreakerFailures: vi.GetUint32("OUTBOUND_BREAKER_FAILURES"),
+			BreakerReset:    vi.GetDuration("OUTBOUND_BREAKER_RESET"),
+		},
+		Downstream: DownstreamConfig{
+			ExampleURL: vi.GetString("DOWNSTREAMS_EXAMPLE_URL"),
+		},
+		Shutdown: ShutdownConfig{
+			DrainDelay: vi.GetDuration("SHUTDOWN_DRAIN_DELAY"),
+			Timeout:    vi.GetDuration("SHUTDOWN_TIMEOUT"),
+		},
+		Tracing: TracingConfig{
+			Enabled:     vi.GetBool("TRACING_ENABLED"),
+			Endpoint:    vi.GetString("TRACING_ENDPOINT"),
+			SampleRatio: vi.GetFloat64("TRACING_SAMPLE_RATIO"),
 		},
 		Postgres: PostgresConfig{
 			Host:                  vi.GetString("POSTGRES_HOST"),

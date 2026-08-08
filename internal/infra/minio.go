@@ -6,12 +6,18 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 func NewMinio(ctx context.Context, c config.MinioConfig) (*minio.Client, error) {
+	base, err := minio.DefaultTransport(c.UseSSL)
+	if err != nil {
+		return nil, err
+	}
 	client, err := minio.New(c.Endpoint, &minio.Options{
-		Creds:  credentials.NewStaticV4(c.AccessKey, c.SecretKey.Reveal(), ""),
-		Secure: c.UseSSL,
+		Creds:     credentials.NewStaticV4(c.AccessKey, c.SecretKey.Reveal(), ""),
+		Secure:    c.UseSSL,
+		Transport: otelhttp.NewTransport(base),
 	})
 	if err != nil {
 		return nil, err

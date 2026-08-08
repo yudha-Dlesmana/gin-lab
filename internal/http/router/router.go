@@ -5,10 +5,14 @@ import (
 	_ "gin-boilerplate/docs"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/metrics"
 	"net/http"
+	"strings"
+	"time"
 
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
+	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 
 	"github.com/gin-gonic/gin"
 )
@@ -16,21 +20,37 @@ import (
 const apiBasePath = "/api/v1"
 
 type Options struct {
-	Config config.AppConfig
-	System []Registrar
-	API    []Registrar
+	Config  config.AppConfig
+	API     []Registrar
+	Metrics *metrics.Metrics
+	Tracing bool
 }
 
-func New(opts Options) *gin.Engine {
+func New(opts Options, handlerTimeout time.Duration) http.Handler {
+	return middleware.Timeout(newEngine(opts), handlerTimeout)
+}
+
+func newEngine(opts Options) *gin.Engine {
 	engine := gin.New()
-	engine.Use(
-		middleware.Logger("/health/live", "/health/ready"),
-		middleware.Recovery(),
-		middleware.RequestID(),
-	)
+	_ = engine.SetTrustedProxies(nil)
+
+	mw := []gin.HandlerFunc{middleware.RequestID()}
+	if opts.Tracing {
+		mw = append(mw, otelgin.Middleware(opts.Config.Name,
+			otelgin.WithGinFilter(func(c *gin.Context) bool {
+				return !strings.HasPrefix(c.Request.URL.Path, "/swagger")
+			}),
+		))
+	}
+	mw = append(mw, middleware.Logger())
+	if opts.Metrics != nil {
+		mw = append(mw, opts.Metrics.Middleware())
+	}
+	mw = append(mw, middleware.Recovery())
+
+	engine.Use(mw...)
 
 	seen := make(map[string]struct{})
-	mount(engine.Group("/"), opts.System, seen)
 	mount(engine.Group(apiBasePath), opts.API, seen)
 
 	if opts.Config.IsDevelopment() {
@@ -43,6 +63,15 @@ func New(opts Options) *gin.Engine {
 		)
 	}
 
+	return engine
+}
+
+func NewAdmin(mods []Registrar) *gin.Engine {
+	engine := gin.New()
+	_ = engine.SetTrustedProxies(nil)
+	engine.Use(middleware.Recovery())
+
+	mount(engine.Group("/"), mods, make(map[string]struct{}))
 	return engine
 }
 

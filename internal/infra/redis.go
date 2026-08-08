@@ -4,8 +4,14 @@ import (
 	"context"
 	"gin-boilerplate/internal/config"
 
+	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 )
+
+var redisTracingOptions = []redisotel.TracingOption{
+	redisotel.WithCallerEnabled(false),
+	redisotel.WithDBStatement(false),
+}
 
 func NewRedis(ctx context.Context, c config.RedisConfig) (*redis.Client, error) {
 	client := redis.NewClient(&redis.Options{
@@ -13,7 +19,15 @@ func NewRedis(ctx context.Context, c config.RedisConfig) (*redis.Client, error) 
 		Password: c.Password.Reveal(),
 		DB:       c.Db,
 	})
+
 	if err := client.Ping(ctx).Err(); err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+
+	if err := redisotel.InstrumentTracing(client,
+		redisTracingOptions...,
+	); err != nil {
 		_ = client.Close()
 		return nil, err
 	}

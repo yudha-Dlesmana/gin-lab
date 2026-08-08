@@ -1,24 +1,37 @@
 basePath: /
 definitions:
-  health.Report:
+  example.CreateRequest:
     properties:
-      checks:
-        items:
-          $ref: '#/definitions/health.Result'
-        type: array
-      status:
+      username:
+        maxLength: 100
+        minLength: 1
+        type: string
+    required:
+    - username
+    type: object
+  example.Response:
+    properties:
+      ava_key:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      peers:
+        type: integer
+      updated_at:
+        type: string
+      username:
         type: string
     type: object
-  health.Result:
+  example.UpdateRequest:
     properties:
-      error:
+      username:
+        maxLength: 100
+        minLength: 1
         type: string
-      latency_ms:
-        type: integer
-      name:
-        type: string
-      status:
-        type: string
+    required:
+    - username
     type: object
 host: localhost:4000
 info:
@@ -27,34 +40,128 @@ info:
   title: Gin Boilerplate API
   version: "0.1"
 paths:
-  /health/live:
+  /api/v1/examples:
     get:
-      description: '...'
+      parameters:
+      - description: 1-based page number
+        in: query
+        name: page
+        type: integer
+      - description: page size, capped at 100
+        in: query
+        name: size
+        type: integer
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/health.Report'
-      summary: Liveness probe
+            items:
+              $ref: '#/definitions/example.Response'
+            type: array
+      summary: List examples
       tags:
-      - health
-  /health/ready:
+      - examples
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/example.CreateRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/example.Response'
+      summary: Create an example
+      tags:
+      - examples
+  /api/v1/examples/{id}:
+    delete:
+      parameters:
+      - description: example id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+      summary: Delete an example
+      tags:
+      - examples
     get:
-      description: Check Postgres/Redis/Minio paralel. timeout 2s per checker
+      parameters:
+      - description: example id
+        in: path
+        name: id
+        required: true
+        type: string
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/health.Report'
-        "503":
-          description: Service Unavailable
-          schema:
-            $ref: '#/definitions/health.Report'
-      summary: Readiness probe
+            $ref: '#/definitions/example.Response'
+      summary: Get one example
       tags:
-      - health
+      - examples
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: example id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/example.UpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/example.Response'
+      summary: Update an example
+      tags:
+      - examples
+  /api/v1/examples/{id}/ava:
+    put:
+      consumes:
+      - multipart/form-data
+      parameters:
+      - description: example id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: image, at most 2 MiB
+        in: formData
+        name: avatar
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/example.Response'
+      summary: Upload an avatar
+      tags:
+      - examples
 swagger: "2.0"

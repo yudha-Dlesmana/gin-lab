@@ -9,47 +9,192 @@
     "host": "localhost:4000",
     "basePath": "/",
     "paths": {
-        "/health/live": {
+        "/api/v1/examples": {
             "get": {
-                "description": "...",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "health"
+                    "examples"
                 ],
-                "summary": "Liveness probe",
+                "summary": "List examples",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "1-based page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "page size, capped at 100",
+                        "name": "size",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/health.Report"
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/example.Response"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "examples"
+                ],
+                "summary": "Create an example",
+                "parameters": [
+                    {
+                        "description": "payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/example.CreateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/example.Response"
                         }
                     }
                 }
             }
         },
-        "/health/ready": {
+        "/api/v1/examples/{id}": {
             "get": {
-                "description": "Check Postgres/Redis/Minio paralel. timeout 2s per checker",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "health"
+                    "examples"
                 ],
-                "summary": "Readiness probe",
+                "summary": "Get one example",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "example id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/health.Report"
+                            "$ref": "#/definitions/example.Response"
                         }
+                    }
+                }
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "examples"
+                ],
+                "summary": "Update an example",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "example id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
                     },
-                    "503": {
-                        "description": "Service Unavailable",
+                    {
+                        "description": "payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
                         "schema": {
-                            "$ref": "#/definitions/health.Report"
+                            "$ref": "#/definitions/example.UpdateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/example.Response"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "examples"
+                ],
+                "summary": "Delete an example",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "example id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/api/v1/examples/{id}/ava": {
+            "put": {
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "examples"
+                ],
+                "summary": "Upload an avatar",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "example id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "image, at most 2 MiB",
+                        "name": "avatar",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/example.Response"
                         }
                     }
                 }
@@ -57,34 +202,52 @@
         }
     },
     "definitions": {
-        "health.Report": {
+        "example.CreateRequest": {
+            "type": "object",
+            "required": [
+                "username"
+            ],
+            "properties": {
+                "username": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "minLength": 1
+                }
+            }
+        },
+        "example.Response": {
             "type": "object",
             "properties": {
-                "checks": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/health.Result"
-                    }
+                "ava_key": {
+                    "type": "string"
                 },
-                "status": {
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "peers": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "username": {
                     "type": "string"
                 }
             }
         },
-        "health.Result": {
+        "example.UpdateRequest": {
             "type": "object",
+            "required": [
+                "username"
+            ],
             "properties": {
-                "error": {
-                    "type": "string"
-                },
-                "latency_ms": {
-                    "type": "integer"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
+                "username": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "minLength": 1
                 }
             }
         }
