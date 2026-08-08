@@ -9,38 +9,14 @@ import (
 	"testing"
 )
 
-// The CI guard `make docs && git diff --exit-code docs/` proves the spec in the
-// repository matches what swag generates today. It cannot prove the spec matches
-// the routes: swag only reads the packages listed after -d, so a module missing
-// from that list is invisible to the generator and therefore invisible to the
-// guard too. Regenerating with the same incomplete list yields the same
-// incomplete spec, byte for byte, and the diff stays empty. --parseInternal does
-// not close the hole either — it lets swag resolve internal *types*, it does not
-// go looking for annotations.
-//
-// So the failure mode is a new module whose handlers carry @Router comments,
-// whose routes answer correctly, and whose paths never appear in the spec. No
-// error, no warning, and a green build. These two tests are the only thing that
-// notices.
-
 var (
-	// The annotations that make swag emit something: @Router per operation and
-	// @title for the general API info block. Anything else (@Summary, @Param)
-	// only decorates an operation that already has a @Router beside it.
 	annotationRe = regexp.MustCompile(`(?m)^\s*//\s*@(Router|title)\b`)
 
-	// -d takes one comma-separated list. Captured up to whitespace so the flags
-	// that follow it (-g, -o, --parseInternal) stay out.
 	dirFlagRe = regexp.MustCompile(`swag init[^\n]*?-d\s+(\S+)`)
 )
 
-// skipDirs are directories that cannot hold hand-written annotations: docs is
-// swag's own output and would make the test read its own result, and the rest
-// hold no Go source at all.
 var skipDirs = []string{".git", "docs", "tmp", "migrations", "vendor"}
 
-// moduleRoot walks up from the package directory until it finds go.mod, so the
-// test keeps working if this file ever moves.
 func moduleRoot(t *testing.T) string {
 	t.Helper()
 
@@ -62,8 +38,6 @@ func moduleRoot(t *testing.T) string {
 	}
 }
 
-// annotatedPackages returns every package holding a swag annotation, named the
-// way make/dev.mk names them: ./cmd/server, ./internal/example.
 func annotatedPackages(t *testing.T, root string) []string {
 	t.Helper()
 
@@ -112,9 +86,6 @@ func annotatedPackages(t *testing.T, root string) []string {
 	return found
 }
 
-// docsTargetPackages returns the -d list of the docs target, read from the
-// makefile rather than duplicated here. Duplicating it would leave two lists to
-// keep in sync, which is the very problem being guarded against.
 func docsTargetPackages(t *testing.T, root string) []string {
 	t.Helper()
 
@@ -151,10 +122,6 @@ func TestDocsTargetListsEveryAnnotatedPackage(t *testing.T) {
 	}
 }
 
-// The other direction: an entry that no longer holds annotations. Harmless to
-// swag, which is exactly why it survives — a renamed or deleted module leaves
-// the old path behind, and the next reader takes the list as the answer to
-// "which packages carry annotations" when it has quietly stopped being that.
 func TestDocsTargetListsNothingStale(t *testing.T) {
 	root := moduleRoot(t)
 

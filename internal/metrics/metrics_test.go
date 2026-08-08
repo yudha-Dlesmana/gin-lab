@@ -13,9 +13,6 @@ import (
 	dto "github.com/prometheus/client_model/go"
 )
 
-// series returns every http_request_duration_seconds series keyed by its
-// labels, rendered as "method=GET,path=/ping,status=200". Gather sorts label
-// pairs by name, so the key is deterministic
 func series(t *testing.T, m *Metrics) map[string]*dto.Histogram {
 	t.Helper()
 
@@ -58,8 +55,6 @@ func inFlight(t *testing.T, m *Metrics) float64 {
 	return 0
 }
 
-// recorded builds the public chain the router assembles: the recorder sits
-// outside recovery, which is what lets it observe the status recovery wrote
 func recorded(m *Metrics) *gin.Engine {
 	engine := gin.New()
 	engine.Use(m.Middleware(), gin.RecoveryWithWriter(io.Discard))
@@ -99,16 +94,6 @@ func TestRecordsMethodRouteAndStatus(t *testing.T) {
 	}
 }
 
-// The 504 a timed-out request answers is written outside the engine, after this
-// middleware's defer has already read Writer.Status() — which is 200 when the
-// handler wrote nothing at all. Recorded that way, every timeout is a success
-// as far as an error-rate alert is concerned.
-//
-// The silent way to get the fix wrong is to read the deadline off the
-// *gin.Context rather than the request's. It compiles, because gin.Context
-// satisfies context.Context, and it is always false: Err() returns nil unless
-// engine.ContextWithFallback is set, and nothing sets it. The label goes back
-// to 200 and no test that only reads the log would notice.
 func TestATimedOutRequestIsRecordedAsGatewayTimeout(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -129,9 +114,6 @@ func TestATimedOutRequestIsRecordedAsGatewayTimeout(t *testing.T) {
 	}
 }
 
-// The histogram's _count is the request counter: nothing else records one, so
-// a series that never reaches the histogram is a request that was never
-// counted at all
 func TestNoSeparateRequestCounterExists(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -149,9 +131,6 @@ func TestNoSeparateRequestCounterExists(t *testing.T) {
 	}
 }
 
-// A histogram named _seconds whose samples are nanoseconds lands every request
-// in the +Inf bucket, so every quantile reads 10s forever and no dashboard
-// says why
 func TestLatencyIsRecordedInSeconds(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -174,16 +153,12 @@ func TestLatencyIsRecordedInSeconds(t *testing.T) {
 	}
 }
 
-// FullPath is empty for anything routing did not match. Falling back to
-// URL.Path there hands any caller a fresh series per GET /aaa1, /aaa2, ...
-// until the scrape itself is the outage
 func TestUnmatchedRequestsCollapseIntoOneSeries(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	m := New()
 	engine := recorded(m)
-	// off by default, and without it gin answers a wrong method with 404 —
-	// the 405 path would silently never be exercised
+
 	engine.HandleMethodNotAllowed = true
 	engine.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
 
@@ -213,9 +188,6 @@ func TestUnmatchedRequestsCollapseIntoOneSeries(t *testing.T) {
 	}
 }
 
-// Recording after Next instead of in a defer drops exactly the requests worth
-// measuring the moment the middleware moves inside recovery, which the tracing
-// item reorders it to do
 func TestRecordsTheStatusRecoveryProduced(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -255,8 +227,6 @@ func TestInFlightRisesDuringTheRequest(t *testing.T) {
 	}
 }
 
-// A gauge that climbs and never falls is worse than no gauge: it reads as a
-// pile-up that no restart-free evidence can contradict
 func TestInFlightReturnsToZeroAfterPanic(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -271,12 +241,6 @@ func TestInFlightReturnsToZeroAfterPanic(t *testing.T) {
 	}
 }
 
-// The test above cannot fail while recovery sits downstream: it swallows the
-// panic, so Next returns normally and even a Dec written after Next runs. The
-// difference only shows with nothing left to recover, which is what the
-// recorder faces the moment the tracing item reorders it inside Recovery. Both
-// the gauge and the observation have to survive a panic passing straight
-// through
 func TestPanicPassingThroughStillUnwindsTheRecorder(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -303,15 +267,12 @@ func TestPanicPassingThroughStillUnwindsTheRecorder(t *testing.T) {
 	}
 }
 
-// Registering "/" under the group would make the route /metrics/, leaving bare
-// /metrics to a 301 that holds only as long as every scraper follows redirects
 func TestExposeAnswersTheBareMetricsPath(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	m := New()
 	h := NewHandler(m)
 
-	// the same two-step mount router.mount performs on the admin engine
 	engine := gin.New()
 	h.RegisterRoutes(engine.Group("/").Group(h.Prefix()))
 
@@ -325,10 +286,6 @@ func TestExposeAnswersTheBareMetricsPath(t *testing.T) {
 	}
 }
 
-// The Go collector comes free with the default registry and has to be added by
-// hand to ours; promhttp_metric_handler_errors_total only exists because
-// HandlerOpts carries Registry, and without it a failing collector is silent.
-// process_* is deliberately unchecked: it is Linux-only and empty on darwin
 func TestScrapeCarriesRuntimeAndHandlerErrorMetrics(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -346,8 +303,6 @@ func TestScrapeCarriesRuntimeAndHandlerErrorMetrics(t *testing.T) {
 	}
 }
 
-// The default registry is package-level state: on it, a second New panics with
-// a duplicate registration and no test can get back to a clean slate
 func TestNewCanBeCalledTwice(t *testing.T) {
 	defer func() {
 		if r := recover(); r != nil {

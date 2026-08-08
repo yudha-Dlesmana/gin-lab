@@ -25,14 +25,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// These run against a real httpclient.Client rather than a fake, because every
-// rule below lives in the transport chain, not in Downstream: the status-to-code
-// mapping, the retry predicate, the breaker, the outgoing headers. A fake would
-// assert only that the wrapper calls JSON.
-//
-// MaxAttempts is 1 so request counts stay readable — with the default 3 every
-// transient status multiplies by three and the breaker arithmetic below stops
-// meaning anything
 func outboundConfig() config.OutboundConfig {
 	return config.OutboundConfig{
 		Timeout:         2 * time.Second,
@@ -55,10 +47,6 @@ func downstreamTo(t *testing.T, h http.Handler, cfg config.OutboundConfig) *Down
 	return NewDownstream(client)
 }
 
-// peerEnvelope is a hand-written copy of a shape response.Paginated owns, so the
-// two can drift apart silently: rename the json tag on Meta.Total and every
-// caller of CounterPeers starts reading zero with no error anywhere. Answering
-// from the real writer rather than a literal is what makes that a failure
 func TestCounterPeersReadsTheTotalTheRouterActuallyWrites(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -76,10 +64,6 @@ func TestCounterPeersReadsTheTotalTheRouterActuallyWrites(t *testing.T) {
 	}
 }
 
-// A peer being down is not this service being broken. The distinction is worth a
-// test because it is one predicate deep — isDownstreamFailure — and getting it
-// wrong turns every downstream blip into a 500, which pages the wrong team and
-// makes this service look like the culprit in every dashboard
 func TestAPeerOutageIsReportedAs503(t *testing.T) {
 	d := downstreamTo(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "database is on fire", http.StatusServiceUnavailable)
@@ -98,8 +82,6 @@ func TestAPeerOutageIsReportedAs503(t *testing.T) {
 		t.Errorf("status = %d, want %d", appErr.HTTPStatus(), http.StatusServiceUnavailable)
 	}
 
-	// the peer's body is kept on the cause for the 5xx log line, and kept out of
-	// Details, which response.Error copies straight into the client's envelope
 	if appErr.Details != nil {
 		t.Errorf("Details = %v, want nil: the peer's body must not reach our client",
 			appErr.Details)
@@ -109,10 +91,6 @@ func TestAPeerOutageIsReportedAs503(t *testing.T) {
 	}
 }
 
-// 404 is the shape that separates the two predicates. The peer answered, so it
-// is not unavailable — the URL is wrong, which is our misconfiguration and
-// belongs in a 500. Reporting it as 503 would tell an operator to wait for a
-// peer that will never start working
 func TestAWrongPathIsOurBugNotAnOutage(t *testing.T) {
 	d := downstreamTo(t, http.NotFoundHandler(), outboundConfig())
 
@@ -128,13 +106,6 @@ func TestAWrongPathIsOurBugNotAnOutage(t *testing.T) {
 	}
 }
 
-// The reason the client exists. Without the breaker every request keeps paying
-// the full timeout against a peer that is already known to be down, and the
-// queue that builds up behind it is how one dead dependency takes this service
-// with it.
-//
-// Counting requests at the peer is the only way to see it: from the caller's
-// side an open breaker and a real failure are the same error
 func TestTheBreakerStopsCallingAPeerThatKeepsFailing(t *testing.T) {
 	var hits atomic.Int64
 
@@ -149,17 +120,12 @@ func TestTheBreakerStopsCallingAPeerThatKeepsFailing(t *testing.T) {
 		}
 	}
 
-	// BreakerFailures is 2 and BreakerReset a minute, so calls three to five
-	// never leave the process
 	if got := hits.Load(); got != 2 {
 		t.Errorf("the peer was called %d times in 5 attempts, want 2: the breaker "+
 			"never opened", got)
 	}
 }
 
-// A 4xx the peer meant is not a failure of the peer. Letting it count would open
-// the breaker on a bad request of ours and then deny the calls that were fine —
-// the failure mode is worse than the one the breaker is there to prevent
 func TestAClientErrorNeverOpensTheBreaker(t *testing.T) {
 	var hits atomic.Int64
 
@@ -178,13 +144,6 @@ func TestAClientErrorNeverOpensTheBreaker(t *testing.T) {
 	}
 }
 
-// Both headers come from transports the module never names, so both are lost
-// silently: the trace simply stops at this service's own span, and the peer's
-// log lines carry a request id nobody can join to ours.
-//
-// With EXAMPLE_DOWNSTREAM_URL pointed at this service, the inner request is one
-// this service also serves — so these two headers are what make the whole
-// round trip readable as a single request in Jaeger and in the log
 func TestTheOutboundRequestCarriesTheTraceAndTheRequestID(t *testing.T) {
 	rec := tracetest.NewSpanRecorder()
 	prevTP, prevProp := otel.GetTracerProvider(), otel.GetTextMapPropagator()

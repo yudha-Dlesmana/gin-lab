@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// statusOf returns 0 when the server cannot be reached at all.
 func statusOf(client *http.Client, url string) int {
 	res, err := client.Get(url)
 	if err != nil {
@@ -36,11 +35,6 @@ func listen(t *testing.T, h http.Handler) (*http.Server, string) {
 	return server, "http://" + ln.Addr().String()
 }
 
-// Health moved to the admin listener, so the drain now depends on two servers
-// shutting down in the right order. If the admin one goes first the kubelet
-// stops seeing 503 and starts seeing a refused connection, which reads as a
-// dead pod rather than one stepping aside, and the traffic in flight on the
-// public listener is dropped instead of finished.
 func TestShutdownKeepsAdminAliveWhileThePublicListenerDrains(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -87,8 +81,6 @@ func TestShutdownKeepsAdminAliveWhileThePublicListenerDrains(t *testing.T) {
 		t.Fatal("readiness never reported 503 on the admin listener")
 	}
 
-	// Caught mid-drain: the public listener has to be still serving, or the
-	// drain delay is doing nothing for the requests it exists to protect.
 	if code := statusOf(client, ping); code != http.StatusOK {
 		t.Errorf("during drain: public ping = %d, want %d", code, http.StatusOK)
 	}
@@ -104,10 +96,6 @@ func TestShutdownKeepsAdminAliveWhileThePublicListenerDrains(t *testing.T) {
 	}
 }
 
-// The whole point of draining: readiness has to start answering 503 while the
-// server is still accepting and serving requests, so the load balancer can
-// step aside before anything is actually torn down. Reverse the two and every
-// rollout drops the requests that arrive in between.
 func TestShutdownStopsRoutingBeforeItStopsServing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -151,8 +139,6 @@ func TestShutdownStopsRoutingBeforeItStopsServing(t *testing.T) {
 		t.Fatal("readiness never reported 503 before the server stopped")
 	}
 
-	// Caught mid-drain: the server must still be serving, and liveness must
-	// still be green or the kubelet would SIGKILL the pod right here.
 	if code := statusOf(client, live); code != http.StatusOK {
 		t.Errorf("during drain: live = %d, want %d", code, http.StatusOK)
 	}

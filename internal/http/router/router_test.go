@@ -47,8 +47,6 @@ func silenceLogs(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 }
 
-// Takes an http.Handler rather than a *gin.Engine: New returns the engine
-// already wrapped, and both shapes have to be reachable from the same helper.
 func statusFor(t *testing.T, h http.Handler, path string) int {
 	t.Helper()
 
@@ -77,10 +75,6 @@ func TestModulesMountUnderTheAPIBasePath(t *testing.T) {
 	}
 }
 
-// slowModule keeps working after its deadline fires, which is what a handler
-// that ignores its context looks like from the outside — and the only shape
-// that can tell a bounded request apart from one that merely reports a timeout
-// once the work happens to finish.
 type slowModule struct {
 	hold time.Duration
 }
@@ -94,15 +88,6 @@ func (s slowModule) RegisterRoutes(g *gin.RouterGroup) {
 	})
 }
 
-// The only thing that proves New returns the engine already wrapped. gin cannot
-// cancel a handler, so without the wrapper this request runs to completion and
-// answers 200.
-//
-// The status alone is not the assertion. A wrapper that answered 504 only once
-// the handler finally returned would satisfy it while leaving the client
-// waiting exactly as long as before — measured, that is what gin-contrib's
-// timeout does without an explicit Flush. So the deadline is asserted as a
-// duration, and the handler holds well past it on purpose.
 func TestNewBoundsTheRequestAtTheHandlerTimeout(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
@@ -118,11 +103,6 @@ func TestNewBoundsTheRequestAtTheHandlerTimeout(t *testing.T) {
 	}, timeout))
 	t.Cleanup(srv.Close)
 
-	// The client carries a deadline of its own, and it is not belt and braces.
-	// Remove the wrapper and the request context never gets a deadline at all,
-	// so the handler waits on a Done that only the client closing can reach:
-	// without this the failure is a hung test that ends at the package timeout
-	// instead of a message naming the cause.
 	client := &http.Client{Timeout: timeout + hold}
 
 	start := time.Now()
@@ -195,10 +175,6 @@ func TestSwaggerOnlyInDevelopment(t *testing.T) {
 	}
 }
 
-// Operational routes live on the admin listener so the ingress cannot reach
-// them: readiness reports dependency errors verbatim, and pprof will land here
-// next. Mounting the same registrar on both engines would undo all of that
-// while every probe kept answering 200, so nothing would look broken.
 func TestAdminModulesStayOffThePublicEngine(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
@@ -222,11 +198,6 @@ func TestAdminModulesStayOffThePublicEngine(t *testing.T) {
 	}
 }
 
-// The admin engine deliberately runs without Logger and RequestID, and it
-// would be easy to drop Recovery along with them. A panic in a readiness
-// checker must still come back as a response, or the kubelet reads a dropped
-// connection as a dead pod and restarts a process that was only ever serving a
-// broken dependency.
 func TestAdminEngineRecoversPanics(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
@@ -250,9 +221,6 @@ func scrape(t *testing.T, admin *gin.Engine) string {
 	return rec.Body.String()
 }
 
-// The registry is one object shared by two engines: the recorder on the public
-// one, the exposition on the admin one. A field that is carried but never used
-// would leave every test above green and every dashboard empty
 func TestPublicTrafficReachesTheRegistry(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
@@ -274,10 +242,6 @@ func TestPublicTrafficReachesTheRegistry(t *testing.T) {
 	}
 }
 
-// What is measured is business traffic. Counting the scrape and the probes
-// would put the admin engine's own latency in the same histogram as the API's,
-// and Prometheus scraping itself is a series that only ever describes
-// Prometheus
 func TestAdminTrafficIsNeverRecorded(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
@@ -293,7 +257,6 @@ func TestAdminTrafficIsNeverRecorded(t *testing.T) {
 	}
 	scrape(t, admin)
 
-	// the second scrape is the one that could show the first
 	body := scrape(t, admin)
 	for _, unwanted := range []string{`path="/metrics"`, `path="/health/ping"`} {
 		if strings.Contains(body, unwanted) {
@@ -302,10 +265,6 @@ func TestAdminTrafficIsNeverRecorded(t *testing.T) {
 	}
 }
 
-// NewAdmin takes no options at all, so mounting the recorder there is a
-// compile error rather than something review has to catch — the same reason
-// Options.System was deleted instead of left empty. All a test can add is that
-// the public engine gained exactly one middleware and the admin engine none
 func TestTheRecorderReachesOnlyThePublicEngine(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
@@ -325,8 +284,6 @@ func TestTheRecorderReachesOnlyThePublicEngine(t *testing.T) {
 	}
 }
 
-// Every other test in this file builds a router without metrics. Nil has to
-// stay a working router, or the package cannot be constructed in isolation
 func TestNilMetricsLeavesTheRouterUsable(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
@@ -341,8 +298,6 @@ func TestNilMetricsLeavesTheRouterUsable(t *testing.T) {
 	}
 }
 
-// captureLogs records slog output instead of formatting it, so a test can read
-// the access log's attributes back
 type captureLogs struct {
 	slog.Handler
 	records []slog.Record
@@ -376,9 +331,6 @@ func (c *captureLogs) accessAttrs(t *testing.T) map[string]string {
 	return out
 }
 
-// traced installs a real SDK TracerProvider whose spans land in a recorder, and
-// the W3C propagator otelgin reads. Both are globals — otelgin takes no
-// provider from router.New, it reads otel.GetTracerProvider()
 func traced(t *testing.T) (*tracetest.SpanRecorder, *captureLogs) {
 	t.Helper()
 
@@ -386,10 +338,6 @@ func traced(t *testing.T) (*tracetest.SpanRecorder, *captureLogs) {
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 
-	// logging.New is what puts the ids on the record now, so it belongs in the
-	// chain here exactly as main installs it. What these tests still own is the
-	// part it cannot supply: that RequestID and otelgin ran *before* Logger, so
-	// there was something in the context for it to find
 	logs := &captureLogs{Handler: slog.NewTextHandler(io.Discard, nil)}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(logging.New(logs)))
@@ -406,10 +354,6 @@ func tracedEngine(mods ...Registrar) *gin.Engine {
 	})
 }
 
-// The whole point of the middleware reorder. otelgin restores the pre-span
-// request context in its own defer, so a Logger placed upstream of it reads a
-// context with no span and logs no trace id at all — the span and the log line
-// stay two records nothing can join
 func TestTracedRequestJoinsTheAccessLogToItsSpan(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, logs := traced(t)
@@ -434,9 +378,6 @@ func TestTracedRequestJoinsTheAccessLogToItsSpan(t *testing.T) {
 	}
 }
 
-// An inbound traceparent has to survive all the way to the log line, or this
-// service shows up in the caller's trace while its own logs cannot be found
-// from it
 func TestInboundTraceparentReachesTheAccessLog(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, logs := traced(t)
@@ -460,10 +401,6 @@ func TestInboundTraceparentReachesTheAccessLog(t *testing.T) {
 	}
 }
 
-// Span names carry the same cardinality risk the metrics labels did. otelgin
-// already uses FullPath and falls back to the bare method when nothing matched,
-// which is its version of the unmatched constant — worth locking, since a
-// SpanNameFormatter option exists and someone will reach for it
 func TestSpanNameIsTheRoutePatternNeverTheURL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, _ := traced(t)
@@ -490,9 +427,6 @@ func TestSpanNameIsTheRoutePatternNeverTheURL(t *testing.T) {
 	}
 }
 
-// Recovery is innermost, so the 500 it writes is what otelgin reads on the way
-// out. A span that stays Unset for a request the client saw fail is a trace
-// that hides the failure
 func TestRecoveredPanicMarksTheSpanAsError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, _ := traced(t)
@@ -511,9 +445,6 @@ func TestRecoveredPanicMarksTheSpanAsError(t *testing.T) {
 	}
 }
 
-// Same argument as the metrics recorder: what is traced is business traffic.
-// NewAdmin takes no options, so this is a compile-time guarantee — the test
-// only records that probes and scrapes produce no spans
 func TestAdminEngineIsNotTraced(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, _ := traced(t)
@@ -528,7 +459,6 @@ func TestAdminEngineIsNotTraced(t *testing.T) {
 	}
 }
 
-// Tracing off must leave no span and no half-filled fields behind
 func TestTracingDisabledProducesNoSpanAndNoTraceID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, logs := traced(t)

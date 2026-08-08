@@ -59,9 +59,6 @@ func TestEveryCodeHasAStatus(t *testing.T) {
 	}
 }
 
-// The other direction: an entry left behind by a renamed or deleted Code. It
-// costs nothing at run time, which is why it survives — and it makes the map
-// stop being an answer to "which codes exist".
 func TestHTTPStatusHasNoOrphanEntry(t *testing.T) {
 	declared := declaredCodes(t)
 

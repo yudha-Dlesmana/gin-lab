@@ -15,8 +15,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
-// fakeS3 answers the bucket check NewMinio performs at startup and keeps the
-// headers it received, which is where the outbound traceparent shows up
 func fakeS3(t *testing.T) (*httptest.Server, *http.Header) {
 	t.Helper()
 
@@ -24,8 +22,6 @@ func fakeS3(t *testing.T) (*httptest.Server, *http.Header) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = r.Header.Clone()
 
-		// minio-go asks for the bucket location before anything else and
-		// parses the reply as XML; an empty 200 there fails as EOF
 		if r.URL.Query().Has("location") {
 			w.Header().Set("Content-Type", "application/xml")
 			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>` +
@@ -66,14 +62,6 @@ func minioConfig(srv *httptest.Server) config.MinioConfig {
 	}
 }
 
-// minio-go ships no instrumentation of its own, so the only place tracing can
-// attach is Options.Transport. Forgetting it is silent: every call still works
-// and simply never appears in a trace.
-//
-// What no test can catch is wrapping the wrong base. otelhttp.NewTransport must
-// wrap minio.DefaultTransport(secure), not http.DefaultTransport: minio raises
-// MaxIdleConnsPerHost to 16 and disables compression so object bodies are not
-// gunzipped behind its back, and the client keeps the transport private
 func TestMinioClientIsTraced(t *testing.T) {
 	rec := tracedGlobals(t)
 	srv, _ := fakeS3(t)
@@ -87,7 +75,7 @@ func TestMinioClientIsTraced(t *testing.T) {
 
 	var client sdktrace.ReadOnlySpan
 	for _, s := range rec.Ended() {
-		if s.SpanKind() == 3 { // trace.SpanKindClient
+		if s.SpanKind() == 3 {
 			client = s
 			break
 		}
@@ -100,9 +88,6 @@ func TestMinioClientIsTraced(t *testing.T) {
 	}
 }
 
-// The transport is also where the outbound traceparent comes from. Without it
-// MinIO — or any S3 gateway in front of it — sees an unrelated request, and the
-// trace stops at this service's own span
 func TestMinioRequestsCarryTraceparent(t *testing.T) {
 	tracedGlobals(t)
 	srv, seen := fakeS3(t)

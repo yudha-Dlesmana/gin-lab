@@ -28,10 +28,6 @@ func codeOf(t *testing.T, err error) apperror.Code {
 	return appErr.Code
 }
 
-// A caller that hangs up is not a peer that broke. Reporting it as UNAVAILABLE
-// costs twice: response.Error writes an ERROR line for every dropped connection,
-// and the 5xx it returns is written to a socket that is already gone. On a
-// mobile client that is one false alarm per lost signal.
 func TestACallerThatHangsUpIsNotAnOutage(t *testing.T) {
 	srv, _ := serve(t, func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
@@ -64,10 +60,6 @@ func TestACallerThatHangsUpIsNotAnOutage(t *testing.T) {
 	}
 }
 
-// The other half of the same decision. Our own per-attempt deadline expiring is
-// the peer being too slow, which is exactly what UNAVAILABLE means — and it
-// cancels a context too. Only the *caller's* context separates the two, which is
-// why mapTransportError takes ctx rather than matching on the error's sentinel.
 func TestOurOwnTimeoutIsStillAnOutage(t *testing.T) {
 	srv, _ := serve(t, func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
@@ -86,12 +78,6 @@ func TestOurOwnTimeoutIsStillAnOutage(t *testing.T) {
 	}
 }
 
-// The third case, and the one the handler timeout created. A deadline on the
-// caller's context is this service running out of time, not the caller walking
-// away and not the peer being slow — so it is neither 499 nor 503. Answering
-// 499 would file every handler timeout under "mobile client lost signal", which
-// is the exact misreading the 499 mapping was written to end, and it stays
-// below 500 so nothing ever logs an error for it.
 func TestTheHandlersOwnDeadlineIsAGatewayTimeout(t *testing.T) {
 	srv, _ := serve(t, func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
@@ -121,14 +107,6 @@ func TestTheHandlersOwnDeadlineIsAGatewayTimeout(t *testing.T) {
 	}
 }
 
-// Without a limit the decoder follows the peer wherever it goes: a broken
-// service, or a proxy answering with an unbounded error page, becomes this
-// service's out-of-memory. Measured before the limit existed — a 64 MiB body
-// decoded whole, with err nil.
-//
-// The failure has to be loud. LimitReader cutting a JSON document mid-value
-// leaves the decoder at "unexpected EOF", so an oversize body is an error rather
-// than a struct filled in halfway.
 func TestAnOversizeResponseIsRejectedRatherThanTruncated(t *testing.T) {
 	huge := `{"id":"` + strings.Repeat("a", maxResponseBytes) + `"}`
 
@@ -149,9 +127,6 @@ func TestAnOversizeResponseIsRejectedRatherThanTruncated(t *testing.T) {
 	}
 }
 
-// url.JoinPath escapes "?" into %3F, so a query written into Path arrives as a
-// literal path segment and the peer sees a 404 for a request that looked right
-// in the source. Query is a separate field for that reason, not for tidiness.
 func TestQueryReachesThePeerAsAQuery(t *testing.T) {
 	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -175,9 +150,6 @@ func TestQueryReachesThePeerAsAQuery(t *testing.T) {
 	}
 }
 
-// Headers are the reason a real peer can be called at all — an Authorization
-// this package knows nothing about, an Idempotency-Key the caller owns. Add
-// rather than Set, so a caller sending two of something keeps both.
 func TestCallerHeadersReachThePeer(t *testing.T) {
 	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -204,10 +176,6 @@ func TestCallerHeadersReachThePeer(t *testing.T) {
 	}
 }
 
-// The two headers the client owns are set after the caller's are copied, so they
-// cannot be overridden by accident. This client only ever speaks JSON; a caller
-// that talks it into asking for text/plain gets a decode failure it did not ask
-// for, from a line it never wrote.
 func TestTheClientKeepsItsOwnContentNegotiation(t *testing.T) {
 	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -226,9 +194,6 @@ func TestTheClientKeepsItsOwnContentNegotiation(t *testing.T) {
 		t.Fatalf("Do: %v", err)
 	}
 
-	// Values, not Get. Set-then-Add leaves both values on the header and Get
-	// returns only the first, so asserting Get would pass while the peer receives
-	// "application/json, text/plain" and picks whichever it likes
 	sent := cap.all()[0].header
 	for _, h := range []string{"Accept", "Content-Type"} {
 		got := sent.Values(h)
@@ -238,9 +203,6 @@ func TestTheClientKeepsItsOwnContentNegotiation(t *testing.T) {
 	}
 }
 
-// What JSON throws away. A 201 says where the thing was created and an ETag says
-// what to send back on the next write; neither survives a signature that returns
-// only an error.
 func TestDoReturnsTheStatusAndHeadersJSONHides(t *testing.T) {
 	srv, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Location", "/examples/abc")

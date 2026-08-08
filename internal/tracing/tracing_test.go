@@ -22,16 +22,6 @@ import (
 
 const flushBudget = 2 * time.Second
 
-// collector stands in for Tempo. The exporter posts uncompressed protobuf to
-// /v1/traces, so the payload can be decoded here and asserted on directly —
-// the only way to prove the endpoint, the resource and the sampler without
-// running a real collector.
-//
-// It decodes as TracesData rather than the collector package's
-// ExportTraceServiceRequest. Both carry resource_spans as field 1, so the same
-// bytes satisfy either, and this is the narrower type for reading a payload.
-// It buys nothing in dependency weight: otlptracehttp already links the
-// collector package, and gRPC with it
 func collector(t *testing.T) (*httptest.Server, <-chan *tracepb.TracesData) {
 	t.Helper()
 
@@ -59,8 +49,6 @@ func collector(t *testing.T) (*httptest.Server, <-chan *tracepb.TracesData) {
 	return srv, exported
 }
 
-// capture keeps the records instead of formatting them, so a test can assert on
-// level and attributes rather than on a rendered line
 type capture struct {
 	slog.Handler
 	mu      sync.Mutex
@@ -113,19 +101,11 @@ func resourceAttrs(req *tracepb.TracesData) map[string]string {
 	return out
 }
 
-// emit starts and ends one span through the global provider, which is the only
-// handle the rest of the codebase ever gets — instrumentation libraries read
-// otel.GetTracerProvider(), never a value Setup returned
 func emit(name string) {
 	_, span := otel.Tracer("test").Start(context.Background(), name)
 	span.End()
 }
 
-// Disabled tracing must hand back something callable, or every caller grows a
-// nil check. Comparing funcs is not possible, so this leans on a real
-// TracerProvider returning context.Canceled on a dead context while the noop
-// returns nil — which also keeps the test independent of whatever an earlier
-// test left in the global provider
 func TestDisabledTracingReturnsACallableNoop(t *testing.T) {
 	shutdown, err := Setup(context.Background(), config.TracingConfig{Enabled: false}, appConfig())
 	if err != nil {
@@ -143,9 +123,6 @@ func TestDisabledTracingReturnsACallableNoop(t *testing.T) {
 	}
 }
 
-// Proves three decisions at once: the configured endpoint is the one used, the
-// span reaches it, and service.name/service.version come from cfg.App rather
-// than from OTEL_* env vars the SDK would read on its own
 func TestSpansReachTheConfiguredEndpointCarryingServiceIdentity(t *testing.T) {
 	silenceLogs(t)
 	srv, exported := collector(t)
@@ -185,9 +162,6 @@ func TestSpansReachTheConfiguredEndpointCarryingServiceIdentity(t *testing.T) {
 	}
 }
 
-// The batcher holds spans for five seconds by default, so without the closer
-// registered in a.closers a pod that stops cleanly still loses whatever the
-// batch was holding. This is the whole reason that registration exists
 func TestShutdownIsWhatFlushesTheBatch(t *testing.T) {
 	silenceLogs(t)
 	srv, exported := collector(t)
@@ -222,10 +196,6 @@ func TestShutdownIsWhatFlushesTheBatch(t *testing.T) {
 	}
 }
 
-// A flush against a context that is already done gives up immediately and drops
-// everything it held. app.New must therefore build a fresh context for the
-// closer: the one handed to New is main's startup context, deadline 10s, long
-// dead by the time shutdown runs
 func TestFlushOnADeadContextLosesTheBatch(t *testing.T) {
 	silenceLogs(t)
 	srv, exported := collector(t)
@@ -254,11 +224,6 @@ func TestFlushOnADeadContextLosesTheBatch(t *testing.T) {
 	}
 }
 
-// The two halves of ParentBased(TraceIDRatioBased(r)) have to be tested at a
-// ratio that can tell them apart. At ratio 0 the ratio alone drops everything;
-// ParentBased is the part that still honours a caller who already sampled. Drop
-// ParentBased and this is the test that goes red — a service that silently
-// stops appearing in traces that started elsewhere
 func TestParentBasedKeepsAnInboundSampledTraceAtRatioZero(t *testing.T) {
 	silenceLogs(t)
 	srv, exported := collector(t)
@@ -297,8 +262,6 @@ func TestParentBasedKeepsAnInboundSampledTraceAtRatioZero(t *testing.T) {
 	}
 }
 
-// ParentBased wraps the ratio so an inbound sampled request stays sampled. At
-// ratio 0 a root span is dropped, which is what makes the knob mean anything
 func TestSampleRatioZeroDropsRootSpans(t *testing.T) {
 	silenceLogs(t)
 	srv, exported := collector(t)
@@ -331,8 +294,6 @@ func TestSampleRatioZeroDropsRootSpans(t *testing.T) {
 	}
 }
 
-// Without the propagator the SDK ignores traceparent entirely: every request
-// starts a fresh trace here and the caller's trace ends at this service
 func TestPropagatorContinuesAnIncomingTrace(t *testing.T) {
 	silenceLogs(t)
 	srv, _ := collector(t)
@@ -365,8 +326,6 @@ func TestPropagatorContinuesAnIncomingTrace(t *testing.T) {
 		t.Error("an inbound sampled trace was not kept sampled, so ParentBased is missing")
 	}
 
-	// and the same propagator has to put it back on the way out, or the next
-	// hop starts over instead
 	out := propagation.MapCarrier{}
 	otel.GetTextMapPropagator().Inject(ctx, out)
 	if out.Get("traceparent") == "" {
@@ -374,10 +333,6 @@ func TestPropagatorContinuesAnIncomingTrace(t *testing.T) {
 	}
 }
 
-// The SDK reports its own failures through the standard log package, which
-// would put bare text between the JSON lines in production — the same problem
-// http.Server.ErrorLog had. Warn, not Error: a collector being down costs
-// traces and nothing else, and must not page anyone
 func TestSDKErrorsGoThroughSlog(t *testing.T) {
 	logs := &capture{Handler: slog.NewTextHandler(io.Discard, nil)}
 	prev := slog.Default()
@@ -413,9 +368,6 @@ func TestSDKErrorsGoThroughSlog(t *testing.T) {
 	}
 }
 
-// Setup cannot report an unreachable or nonsensical collector: otlptracehttp.New
-// never dials. That is why TRACING_ENDPOINT carries http_url in config — this
-// test locks the gap so nobody later deletes that tag believing Setup covers it
 func TestSetupCannotDetectABrokenEndpoint(t *testing.T) {
 	silenceLogs(t)
 

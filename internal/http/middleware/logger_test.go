@@ -29,10 +29,6 @@ func (c *capture) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
-// The capture sits *under* logging.New, because that is the arrangement main
-// installs and the ids are now its job rather than the middleware's. Wiring the
-// capture bare would make these tests demand attributes from a layer that no
-// longer sets them — and pass while production logged nothing joinable.
 func useCapture(t *testing.T) *capture {
 	t.Helper()
 
@@ -78,14 +74,6 @@ func TestLoggerRecordsRequest(t *testing.T) {
 	}
 }
 
-// The status this line reports is the one the client got, and on a timeout that
-// is not the one gin knows about: the 504 is written outside the engine, after
-// this defer has already read Writer.Status(). Left alone it logs 200 at INFO
-// for a request the client saw fail — invisible to every query that looks for
-// 5xx, which is the only place a timeout would ever be looked for.
-//
-// The level follows from the status, so getting the status right is what turns
-// the line into a WARN as well.
 func TestLoggerReportsATimedOutRequestAsGatewayTimeout(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	logs := useCapture(t)
@@ -116,13 +104,6 @@ func TestLoggerReportsATimedOutRequestAsGatewayTimeout(t *testing.T) {
 	}
 }
 
-// slog.Duration is the trap this replaces, and it is invisible in development:
-// a TextHandler renders it as 2.004911235s, so the field reads correctly on a
-// laptop. A JSONHandler renders the same value as 2004911235 — a bare number
-// with the unit stated nowhere, in the only format production actually writes.
-//
-// So the assertion has to run through JSON, and it has to reject a number
-// rather than merely accept a string.
 func TestLatencyCarriesItsUnitInJSON(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -193,9 +174,6 @@ func TestLoggerRecordsFinalStatusOnPanic(t *testing.T) {
 	}
 }
 
-// A log line and a span are two records of the same request. Without these two
-// fields nothing joins them, and a trace found in Tempo cannot be turned back
-// into the log lines it produced
 func TestLoggerCarriesTraceAndSpanID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	logs := useCapture(t)
@@ -215,8 +193,7 @@ func TestLoggerCarriesTraceAndSpanID(t *testing.T) {
 	})
 
 	engine := gin.New()
-	// stands in for otelgin: whatever put a span on the request context, Logger
-	// only ever sees the context
+
 	engine.Use(func(c *gin.Context) {
 		c.Request = c.Request.WithContext(trace.ContextWithSpanContext(c.Request.Context(), sc))
 		c.Next()
@@ -238,8 +215,6 @@ func TestLoggerCarriesTraceAndSpanID(t *testing.T) {
 	}
 }
 
-// With tracing off there is no span, and an all-zero trace id on every line is
-// worse than no field: it looks like a real id until someone searches for it
 func TestLoggerOmitsTraceIDWithoutASpan(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	logs := useCapture(t)

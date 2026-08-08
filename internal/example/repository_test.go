@@ -14,15 +14,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// tracedRepo builds a repository over no database at all: DryRun makes gorm
-// build the SQL without executing it, and WithDryRunTx is what makes otelgorm
-// span it anyway.
-//
-// One caveat if this file ever grows assertions about the SQL itself: DryRun
-// does not reset Statement.SQL between calls on a reused query builder, so a
-// chain that runs two queries off one builder reports the first one's SQL
-// twice. List avoids it with Session(&gorm.Session{}); a future method that
-// forgets would be misreported here rather than caught
 func tracedRepo(t *testing.T) (*Repository, *tracetest.SpanRecorder) {
 	t.Helper()
 
@@ -49,10 +40,6 @@ func tracedRepo(t *testing.T) (*Repository, *tracetest.SpanRecorder) {
 	return NewRepository(db), rec
 }
 
-// The rule the whole tracing item rests on. A method that takes ctx and forgets
-// to hand it to WithContext still returns the right rows — it only emits a span
-// with no parent, which lands in a trace of its own that nobody opens. Reading
-// the code cannot catch that; the parent link can
 func TestEveryRepositoryMethodForwardsItsContext(t *testing.T) {
 	calls := map[string]func(*Repository, context.Context){
 		"Create":       func(r *Repository, ctx context.Context) { _ = r.Create(ctx, &Example{Username: "a"}) },
@@ -89,19 +76,12 @@ func TestEveryRepositoryMethodForwardsItsContext(t *testing.T) {
 	}
 }
 
-// Create is the only method that mints an ID. xid is used rather than a
-// sequence so the value is safe in a URL and carries no row count, and because
-// it sorts by time — which is what makes List's ORDER BY id DESC mean "newest
-// first" instead of "arbitrary"
 func TestCreateAssignsASortableID(t *testing.T) {
 	repo, _ := tracedRepo(t)
 
 	first := Example{Username: "a"}
 	second := Example{Username: "b"}
 
-	// the insert itself cannot succeed here — Create opens a transaction, and
-	// DryRun still dials for that. The ID is assigned before the query runs,
-	// which is the whole point: it is the repository's, not the database's
 	_ = repo.Create(context.Background(), &first)
 	_ = repo.Create(context.Background(), &second)
 
@@ -120,9 +100,6 @@ func TestCreateAssignsASortableID(t *testing.T) {
 	}
 }
 
-// translate is the boundary that keeps pgconn and gorm inside this file. Every
-// caller above it matches on the sentinels, so a driver error arriving unmapped
-// would surface as a 500 for what is really a 404 or a 409
 func TestTranslateMapsDriverErrorsToSentinels(t *testing.T) {
 	other := errors.New("connection refused")
 
@@ -147,9 +124,6 @@ func TestTranslateMapsDriverErrorsToSentinels(t *testing.T) {
 	}
 }
 
-// A different SQLSTATE must not be read as a conflict: 23503 is a foreign key
-// violation, and reporting it as "username already taken" sends whoever is
-// debugging in exactly the wrong direction
 func TestTranslateOnlyTreats23505AsAConflict(t *testing.T) {
 	foreignKey := &pgconn.PgError{Code: "23503"}
 

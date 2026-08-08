@@ -178,11 +178,7 @@ func TestLoadRejectsInvalidHTTPTimeouts(t *testing.T) {
 		"timeout below one second":               {"HTTP_IDLE_TIMEOUT", "500ms"},
 		"max header bytes too small":             {"HTTP_MAX_HEADER_BYTES", "1024"},
 		"handler timeout above write timeout":    {"HTTP_HANDLER_TIMEOUT", "25s"},
-		// ltfield, not ltefield, and this is the case that separates them. Equal
-		// means the handler's deadline and the connection's write deadline fire
-		// together and which one lands first is a race — so the 504 the wrapper
-		// writes may never make it onto a connection that is already being torn
-		// down. WriteTimeout has to keep room to write the timeout.
+
 		"handler timeout equal to write timeout": {"HTTP_HANDLER_TIMEOUT", "20s"},
 	}
 
@@ -239,10 +235,6 @@ func TestLoadReadsTracingFromEnv(t *testing.T) {
 	}
 }
 
-// The url tag would accept every scheme-less form here. url.Parse reads
-// "tempo:4318" as scheme "tempo" with opaque "4318" — a syntactically valid
-// URL — and WithEndpointURL then posts to "http:///v1/traces" with no host and
-// no log line at all. http_url is what closes that
 func TestLoadRejectsSchemelessTracingEndpoint(t *testing.T) {
 	for _, endpoint := range []string{"tempo:4318", "127.0.0.1:4318", "localhost:4318", "not a url"} {
 		t.Run(endpoint, func(t *testing.T) {
@@ -257,8 +249,6 @@ func TestLoadRejectsSchemelessTracingEndpoint(t *testing.T) {
 	}
 }
 
-// Turning tracing off is not a reason to keep a broken endpoint around: it
-// would sit in .env looking fine until the day someone flips ENABLED to true
 func TestLoadRejectsABrokenEndpointEvenWhileTracingIsOff(t *testing.T) {
 	setRequiredEnv(t)
 	t.Setenv("TRACING_ENABLED", "false")

@@ -57,8 +57,6 @@ func TestReadyReportsDownWhenAnyCheckerFails(t *testing.T) {
 		t.Errorf("Status = %q, want %q", report.Status, StatusDown)
 	}
 
-	// A failing checker must not hide the healthy ones: the report is what an
-	// operator reads to find out which dependency is broken.
 	if len(report.Checks) != 2 {
 		t.Fatalf("len(Checks) = %d, want 2", len(report.Checks))
 	}
@@ -76,14 +74,6 @@ func TestReadyReportsDownWhenAnyCheckerFails(t *testing.T) {
 	}
 }
 
-// The readiness body is read by whatever can reach the pod network, and a
-// driver error names the host and port it failed to reach. Which dependency is
-// down is the diagnostic value and it stays; why it is down belongs in the log,
-// where the audience is already inside.
-//
-// Serialised rather than inspected field by field: a field can be dropped from
-// the struct and reintroduced under another name, and only the JSON says what
-// actually leaves the process.
 func TestAFailingCheckKeepsItsCauseOutOfTheResponse(t *testing.T) {
 	const secret = "dial tcp 10.4.2.9:6379: connection refused"
 
@@ -103,9 +93,6 @@ func TestAFailingCheckKeepsItsCauseOutOfTheResponse(t *testing.T) {
 	}
 }
 
-// The cause has to survive somewhere, or removing it from the body is just
-// deleting the only evidence. It goes through WarnContext with the probe's
-// context, so it lands with the ids the rest of the request carries.
 func TestAFailingCheckLogsItsCause(t *testing.T) {
 	const cause = "dial tcp 10.4.2.9:6379: connection refused"
 
@@ -130,9 +117,6 @@ func TestAFailingCheckLogsItsCause(t *testing.T) {
 	}
 }
 
-// A healthy pod is probed every few seconds forever. The admin engine runs
-// without Logger for exactly that reason, and a line per successful check
-// would put it back one layer down.
 func TestAPassingCheckLogsNothing(t *testing.T) {
 	var buf bytes.Buffer
 	prev := slog.Default()
@@ -146,8 +130,6 @@ func TestAPassingCheckLogsNothing(t *testing.T) {
 	}
 }
 
-// Draining short-circuits: hammering Postgres/Redis/MinIO while this pod is
-// on its way out only steals capacity from the pods still serving.
 func TestReadyReportsDrainingAndSkipsCheckers(t *testing.T) {
 	checker := &fakeChecker{name: "postgres"}
 	svc := NewService(checker)
@@ -166,8 +148,6 @@ func TestReadyReportsDrainingAndSkipsCheckers(t *testing.T) {
 	}
 }
 
-// Liveness must keep answering "up" during a drain. If it fails, the kubelet
-// reads the pod as hung and sends SIGKILL, cutting the drain short.
 func TestLiveStaysUpWhileDraining(t *testing.T) {
 	svc := NewService()
 	svc.Drain()
@@ -196,11 +176,6 @@ func TestDrainIsVisibleToConcurrentReaders(t *testing.T) {
 	}
 }
 
-// The Redis and MinIO checkers share the instrumented clients the application
-// uses, and the admin engine runs no otel middleware — so every probe would
-// start a root span of its own, every few seconds, forever. probeSpanContext is
-// a valid but deliberately unsampled parent, and ParentBased drops everything
-// started beneath it
 func TestProbesProduceNoSpans(t *testing.T) {
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(
@@ -208,7 +183,6 @@ func TestProbesProduceNoSpans(t *testing.T) {
 		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(1))),
 	)
 
-	// a checker that traces, the way redisotel and otelhttp do inside a Ping
 	tracing := checkerFunc(func(ctx context.Context) error {
 		_, span := tp.Tracer("probe").Start(ctx, "redis ping")
 		defer span.End()
@@ -226,7 +200,6 @@ func TestProbesProduceNoSpans(t *testing.T) {
 		t.Errorf("probes produced %d spans, want 0", got)
 	}
 
-	// the suppression must be scoped to the probe and nothing else
 	_, span := tp.Tracer("probe").Start(context.Background(), "real request")
 	span.End()
 	if got := len(rec.Ended()); got != 1 {

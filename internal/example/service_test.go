@@ -15,11 +15,6 @@ import (
 	"gin-boilerplate/internal/apperror"
 )
 
-// The four fakes append to one shared log rather than keeping their own.
-// Several of this module's rules are about the order of calls across
-// collaborators — the object before the row, the downstream before the cache —
-// and per-fake counters cannot express any of them
-
 type callLog struct {
 	calls []string
 }
@@ -137,8 +132,6 @@ type fakes struct {
 	peers   *fakePeers
 }
 
-// order is every call the service made, across all four collaborators, in the
-// order it made them
 func (f fakes) order() []string { return f.log.calls }
 
 func newService(t *testing.T) (*Service, fakes) {
@@ -171,8 +164,6 @@ func codeOf(t *testing.T, err error) apperror.Code {
 	return appErr.Code
 }
 
-// A cache hit that still queries Postgres is a cache that costs a round trip
-// and saves nothing
 func TestCacheHitNeverReachesTheRepository(t *testing.T) {
 	svc, f := newService(t)
 	f.cache.hit = true
@@ -206,12 +197,9 @@ func TestCacheMissQueriesThenPopulatesTheCache(t *testing.T) {
 	}
 }
 
-// Redis being down must read as an empty cache, never as an error. Otherwise a
-// dead cache takes down a read path that has a database behind it — the exact
-// outage a cache is supposed to prevent
 func TestReadsSurviveACacheThatIsDown(t *testing.T) {
 	svc, f := newService(t)
-	f.cache.hit = false // Cache.Get reports every failure as a miss
+	f.cache.hit = false
 
 	res, err := svc.Get(context.Background(), "abc")
 	if err != nil {
@@ -225,10 +213,6 @@ func TestReadsSurviveACacheThatIsDown(t *testing.T) {
 	}
 }
 
-// List must never call out. EXAMPLE_DOWNSTREAM_URL points at this service's own
-// listing route, so a call from here would answer a request by making the same
-// request — and that one would do it again. The whole self-call arrangement is
-// safe only because of this one absence, and nothing in the code says so
 func TestListNeverCallsOut(t *testing.T) {
 	svc, f := newService(t)
 
@@ -241,10 +225,6 @@ func TestListNeverCallsOut(t *testing.T) {
 	}
 }
 
-// The downstream runs before the cache is consulted, on both paths. Moving it
-// behind the hit would leave the outbound path unexercised for a whole TTL at a
-// time — five minutes in which a broken client, an open breaker or a dead peer
-// produces no symptom at all
 func TestBothCachePathsStillReachTheDownstream(t *testing.T) {
 	paths := map[string]bool{"cache hit": true, "cache miss": false}
 
@@ -268,9 +248,6 @@ func TestBothCachePathsStillReachTheDownstream(t *testing.T) {
 	}
 }
 
-// Strict, not degraded: a downstream failure fails the read rather than serving
-// a zero. It is also the first thing Get does, so a request that cannot be
-// answered spends no query and no cache round trip
 func TestGetFailsClosedWhenTheDownstreamIsDown(t *testing.T) {
 	svc, f := newService(t)
 	f.peers.err = apperror.Unavailable(
@@ -289,11 +266,6 @@ func TestGetFailsClosedWhenTheDownstreamIsDown(t *testing.T) {
 	}
 }
 
-// SetAva ends in Get, so an upload spends an outbound call too. One per handler
-// is the budget: OUTBOUND_TIMEOUT applies per attempt, so a single call can burn
-// MaxAttempts × Timeout ≈ 15s against a 20s HTTP_WRITE_TIMEOUT, and nothing in
-// this service can cancel a running handler. A second call would put the worst
-// case past the write deadline
 func TestSetAvaSpendsExactlyOneOutboundCall(t *testing.T) {
 	svc, f := newService(t)
 
@@ -337,9 +309,6 @@ func TestRepositorySentinelsBecomeTheRightHTTPCodes(t *testing.T) {
 	}
 }
 
-// An unmapped driver error must keep its cause for the log while the client
-// sees only the generic message: response.Error prints appErr.Error(), and
-// Details stays empty
 func TestAnUnknownErrorKeepsItsCauseButNotItsMessage(t *testing.T) {
 	svc, f := newService(t)
 	cause := errors.New("pq: connection refused on 10.0.0.7:5432")
@@ -361,8 +330,6 @@ func TestAnUnknownErrorKeepsItsCauseButNotItsMessage(t *testing.T) {
 	}
 }
 
-// Every write has to invalidate. A path that forgets serves the old row until
-// the TTL expires, and the bug reproduces only for whoever asked in that window
 func TestEveryWritePathInvalidatesTheCache(t *testing.T) {
 	writes := map[string]func(*testing.T, *Service) error{
 		"Update": func(_ *testing.T, s *Service) error {
@@ -392,10 +359,6 @@ func TestEveryWritePathInvalidatesTheCache(t *testing.T) {
 	}
 }
 
-// The object goes first on purpose. Reversed, a failed upload leaves a row
-// pointing at a key that does not exist and every read of that row 404s on the
-// avatar; this order can only leave an unreferenced object, which a bucket
-// lifecycle rule sweeps
 func TestAvatarObjectIsWrittenBeforeTheRow(t *testing.T) {
 	svc, f := newService(t)
 
@@ -416,8 +379,6 @@ func TestAvatarObjectIsWrittenBeforeTheRow(t *testing.T) {
 	}
 }
 
-// A failed upload must leave the row untouched, or avatar_key names an object
-// that was never stored
 func TestAFailedUploadNeverUpdatesTheRow(t *testing.T) {
 	svc, f := newService(t)
 	f.storage.putErr = errors.New("bucket is gone")
@@ -430,8 +391,6 @@ func TestAFailedUploadNeverUpdatesTheRow(t *testing.T) {
 	}
 }
 
-// The size check runs before anything is opened or uploaded, so an oversize
-// body costs one comparison rather than a round trip to MinIO
 func TestOversizeAvatarIsRejectedBeforeAnyIO(t *testing.T) {
 	svc, f := newService(t)
 
@@ -444,10 +403,6 @@ func TestOversizeAvatarIsRejectedBeforeAnyIO(t *testing.T) {
 	}
 }
 
-// The row goes first here, the mirror of SetAva. Both orders pick the same
-// tolerable failure: an object may outlive its row, because that is only
-// unreferenced bytes a bucket lifecycle rule sweeps, while a row outliving its
-// object is data that reads as broken on every request
 func TestDeleteRemovesTheAvatarAfterTheRow(t *testing.T) {
 	svc, f := newService(t)
 	f.repo.row = Example{ID: "abc", AvaKey: "avatar/abc"}
@@ -470,8 +425,6 @@ func TestDeleteRemovesTheAvatarAfterTheRow(t *testing.T) {
 	}
 }
 
-// Most rows never get an avatar. Calling MinIO for every delete would spend a
-// round trip to remove a key that was never written
 func TestDeleteSkipsStorageWhenThereIsNoAvatar(t *testing.T) {
 	svc, f := newService(t)
 	f.repo.row = Example{ID: "abc", AvaKey: ""}
@@ -484,9 +437,6 @@ func TestDeleteSkipsStorageWhenThereIsNoAvatar(t *testing.T) {
 	}
 }
 
-// The row is already gone by then. Failing the request would deny a delete that
-// actually happened, and the client would retry against an id that no longer
-// exists and get a 404
 func TestDeleteSucceedsEvenIfAvatarCleanupFails(t *testing.T) {
 	silenceLogs(t)
 
@@ -520,9 +470,6 @@ func silenceLogs(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 }
 
-// avatarHeader builds a real multipart header rather than a struct literal:
-// Size and Header are set by the parser, and a hand-made one would not exercise
-// the same fields the handler passes through
 func avatarHeader(t *testing.T, size int) *multipart.FileHeader {
 	t.Helper()
 

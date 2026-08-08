@@ -18,20 +18,12 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// tracedGorm builds the plugin the way NewPostgres does, against no database at
-// all: DryRun makes gorm build the SQL without executing it, and WithDryRunTx
-// is what makes otelgorm span it anyway. NewPostgres itself cannot be tested
-// here — it needs a live Postgres — so what is locked is the plugin's
-// configuration and the calling convention around it
 func tracedGorm(t *testing.T) (*gorm.DB, *tracetest.SpanRecorder) {
 	t.Helper()
 
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
 
-	// otelgorm.NewPlugin resolves otel.GetTracerProvider() once, at
-	// construction. Setting the global after the plugin is built leaves it
-	// bound to the noop provider for the life of the process
 	prev := otel.GetTracerProvider()
 	otel.SetTracerProvider(tp)
 	t.Cleanup(func() { otel.SetTracerProvider(prev) })
@@ -57,10 +49,6 @@ func tracedGorm(t *testing.T) (*gorm.DB, *tracetest.SpanRecorder) {
 
 type thing struct{ ID int }
 
-// The rule every repository method has to follow. A method that takes ctx and
-// forgets to pass it produces a span that is not wrong, not an error, and not
-// attached to anything — a trace with a hole where the query was, and a second
-// trace containing nothing but the query
 func TestRepositoryContextDecidesWhetherTheQuerySpanHasAParent(t *testing.T) {
 	db, rec := tracedGorm(t)
 	tracer := otel.GetTracerProvider().Tracer("test")
@@ -94,9 +82,6 @@ func TestRepositoryContextDecidesWhetherTheQuerySpanHasAParent(t *testing.T) {
 	}
 }
 
-// WithoutQueryVariables is what keeps bound values out of db.statement. Without
-// it the email in a WHERE and the hash in an INSERT travel to whatever the
-// collector forwards to, and no retention policy here can reach them
 func TestQuerySpansCarryTheStatementWithoutItsValues(t *testing.T) {
 	db, rec := tracedGorm(t)
 
@@ -128,10 +113,6 @@ func TestQuerySpansCarryTheStatementWithoutItsValues(t *testing.T) {
 	}
 }
 
-// captureJSON installs a JSON handler and returns the lines it collects.
-// JSON on purpose: a TextHandler renders a duration as 92.402454ms whatever the
-// attribute is, so the difference this test exists for is invisible under it —
-// and JSON is the only format production writes.
 func captureJSON(t *testing.T) *bytes.Buffer {
 	t.Helper()
 
@@ -143,11 +124,6 @@ func captureJSON(t *testing.T) *bytes.Buffer {
 	return buf
 }
 
-// The slow-query line is where elapsed is actually read: latency says the
-// request was slow, elapsed says which query made it so, and comparing the two
-// is the first move anyone makes. A raw nanosecond count on one side of that
-// comparison is the same defect the access log's latency had — invisible in
-// development, because only JSON renders slog.Duration as a bare number.
 func TestGormElapsedStatesItsUnit(t *testing.T) {
 	buf := captureJSON(t)
 

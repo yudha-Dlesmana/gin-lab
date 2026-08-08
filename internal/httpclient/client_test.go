@@ -18,11 +18,6 @@ import (
 
 const failBody = "downstream exploded"
 
-// The breaker is effectively off in the base config. Most tests here are about
-// retry, mapping and headers, and a breaker that trips halfway through changes
-// the number of attempts underneath them — which would make those tests fail
-// for a reason that has nothing to do with what they assert. Tests that are
-// about the breaker raise BreakerFailures themselves.
 func baseConfig() config.OutboundConfig {
 	return config.OutboundConfig{
 		Timeout:         2 * time.Second,
@@ -51,9 +46,6 @@ type call struct {
 	at     time.Time
 }
 
-// One shared recorder rather than per-field counters: several rules in this
-// package are about what the *second* attempt looked like compared to the
-// first — same body, same request ID — and a counter cannot express that.
 type capture struct {
 	mu    sync.Mutex
 	calls []call
@@ -98,8 +90,6 @@ func readAll(r *http.Request) string {
 	return string(b)
 }
 
-// serve starts a recording server. The handler decides the response; the
-// capture decides what the test can assert about the requests that reached it.
 func serve(t *testing.T, h func(w http.ResponseWriter, r *http.Request)) (*httptest.Server, *capture) {
 	t.Helper()
 
@@ -113,13 +103,6 @@ func serve(t *testing.T, h func(w http.ResponseWriter, r *http.Request)) (*httpt
 	return srv, cap
 }
 
-// status reads the wanted status code off the last path segment, so one server
-// can stand in for every row of a mapping table.
-//
-// The code rides in the path rather than a query string because url.JoinPath
-// percent-encodes a "?" in the path it is given — "/x?code=500" would arrive
-// as the literal path "/x%3Fcode=500". Keeping the tests path-only means they
-// pass whichever way query parameters are eventually supported.
 func status(w http.ResponseWriter, r *http.Request) {
 	code, err := strconv.Atoi(path.Base(r.URL.Path))
 	if err != nil {
@@ -150,10 +133,6 @@ func TestJSONDecodesASuccessfulResponse(t *testing.T) {
 	}
 }
 
-// The request body has to arrive as JSON with the header that says so.
-// Sending the right bytes under the wrong Content-Type is the kind of bug a
-// downstream answers with 400, and the mapping then blames us for it —
-// correctly, but unhelpfully.
 func TestJSONEncodesTheRequestBody(t *testing.T) {
 	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -177,9 +156,6 @@ func TestJSONEncodesTheRequestBody(t *testing.T) {
 	}
 }
 
-// A nil input must produce no body at all, not the four bytes "null" that
-// json.Marshal(nil) returns. A downstream that validates its request body
-// rejects "null" and accepts an absent one.
 func TestJSONWithNilInputSendsNoBody(t *testing.T) {
 	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -201,9 +177,6 @@ func TestJSONWithNilInputSendsNoBody(t *testing.T) {
 	}
 }
 
-// A nil output means the caller does not care about the response. The body
-// still has to be drained — see TestFailedAttemptsDoNotLeakConnections for
-// what skipping that costs.
 func TestJSONWithNilOutputIgnoresTheBody(t *testing.T) {
 	srv, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -215,9 +188,6 @@ func TestJSONWithNilOutputIgnoresTheBody(t *testing.T) {
 	}
 }
 
-// 204 carries no body by definition. Decoding it into a non-nil out must not
-// fail with "unexpected end of JSON input" — that turns a successful delete
-// into a 500 for our own caller.
 func TestJSONAcceptsANoContentResponse(t *testing.T) {
 	srv, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -232,9 +202,6 @@ func TestJSONAcceptsANoContentResponse(t *testing.T) {
 	}
 }
 
-// Joining with url.JoinPath rather than string concatenation. Plain
-// baseURL+path doubles the slash when both sides carry one and loses it when
-// neither does; both produce a 404 that looks like a downstream problem.
 func TestJSONJoinsThePathOntoTheBaseURL(t *testing.T) {
 	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -269,10 +236,6 @@ func TestJSONJoinsThePathOntoTheBaseURL(t *testing.T) {
 	}
 }
 
-// The mapping the whole package exists to get right. A downstream 404 is not
-// our 404: our own resource is fine, we asked a broken question. Only the
-// statuses that mean "try again later" become Unavailable; everything else in
-// the 4xx range is our fault and must not tell our caller to retry.
 func TestStatusMapsToCode(t *testing.T) {
 	srv, _ := serve(t, status)
 	client := newClient(srv.URL, func(c *config.OutboundConfig) { c.MaxAttempts = 1 })
@@ -311,9 +274,6 @@ func TestStatusMapsToCode(t *testing.T) {
 	}
 }
 
-// The status the client swallowed has to stay reachable. A caller that
-// genuinely needs to tell "downstream says this user does not exist" from
-// "downstream is broken" gets there with errors.As and nothing else.
 func TestResponseErrorSurvivesAsTheCause(t *testing.T) {
 	srv, _ := serve(t, status)
 	client := newClient(srv.URL, func(c *config.OutboundConfig) { c.MaxAttempts = 1 })
@@ -338,10 +298,6 @@ func TestResponseErrorSurvivesAsTheCause(t *testing.T) {
 	}
 }
 
-// Details is the one field that reaches our own HTTP client, and the
-// downstream's body is the one thing that must never get there: it can carry
-// their internal paths, their stack traces, their user data. The body belongs
-// in the cause, which only ever reaches the log.
 func TestDownstreamBodyNeverReachesDetails(t *testing.T) {
 	srv, _ := serve(t, status)
 	client := newClient(srv.URL, func(c *config.OutboundConfig) { c.MaxAttempts = 1 })
@@ -362,9 +318,6 @@ func TestDownstreamBodyNeverReachesDetails(t *testing.T) {
 	}
 }
 
-// A 200 whose body is not the JSON we expected is our problem, not a reason to
-// tell the caller the downstream is down: retrying will produce the same
-// garbage. It maps to Internal, and the decode error stays as the cause.
 func TestUndecodableSuccessBodyIsInternal(t *testing.T) {
 	srv, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -381,9 +334,6 @@ func TestUndecodableSuccessBodyIsInternal(t *testing.T) {
 	}
 }
 
-// A downstream that cannot be reached at all is Unavailable, not Internal.
-// The dial error has no status, so this is the path where the mapping cannot
-// lean on a *ResponseError and has to decide on the transport error alone.
 func TestUnreachableDownstreamIsUnavailable(t *testing.T) {
 	srv, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {})
 	dead := srv.URL

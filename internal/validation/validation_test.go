@@ -215,10 +215,6 @@ func TestNewReturnsConfiguredValidator(t *testing.T) {
 	}
 }
 
-// http_url is built into validator, so nothing here registers a rule — only the
-// message is ours. The tag is used instead of url because url accepts
-// "tempo:4318": url.Parse reads it as scheme "tempo" with opaque "4318", which
-// is a valid URL and a useless endpoint
 func TestHTTPURLRejectsEverythingWithoutAnHTTPScheme(t *testing.T) {
 	v, _, err := New("mapstructure")
 	if err != nil {

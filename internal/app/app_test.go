@@ -12,11 +12,6 @@ import (
 	"gin-boilerplate/internal/health"
 )
 
-// app.New needs live Postgres, Redis and MinIO, so nothing here reaches the
-// server it assembles. Swapping ReadTimeout and WriteTimeout would compile,
-// pass every other test, and only show up as requests cut off mid-body in
-// production. Hence four distinct durations: equal values would let a swap
-// through unnoticed.
 func TestNewServerCarriesEveryHTTPSetting(t *testing.T) {
 	cfg := config.HttpConfig{
 		ReadHeaderTimeout: 1 * time.Second,
@@ -58,10 +53,6 @@ func TestNewServerCarriesEveryHTTPSetting(t *testing.T) {
 	}
 }
 
-// Zero here is not a harmless default: a server with no ReadTimeout keeps a
-// slow-loris connection open forever. The config layer forbids it with
-// gtedur=1s, and this pins the other half of that promise, that the value
-// actually reaches the server.
 func TestNewServerLeavesNoTimeoutUnset(t *testing.T) {
 	srv := newServer(":0", http.NewServeMux(), config.HttpConfig{
 		ReadHeaderTimeout: time.Second,
@@ -126,9 +117,6 @@ func drainedApp(delay time.Duration) *App {
 	return &App{health: health.NewService(), drainDelay: delay}
 }
 
-// The delay only controls how long we wait for the load balancer to notice.
-// The service is draining either way, so a probe landing mid-shutdown still
-// gets the right answer.
 func TestDrainMarksTheServiceNotReadyEvenWithoutDelay(t *testing.T) {
 	a := drainedApp(0)
 
@@ -151,8 +139,6 @@ func TestDrainWaitsForTheConfiguredDelay(t *testing.T) {
 	}
 }
 
-// Without this, a shutdown budget that runs out mid-drain would be ignored and
-// the process would sleep on until SIGKILL.
 func TestDrainStopsWaitingWhenContextIsDone(t *testing.T) {
 	a := drainedApp(time.Hour)
 

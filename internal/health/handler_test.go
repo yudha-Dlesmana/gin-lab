@@ -33,8 +33,6 @@ func do(t *testing.T, engine *gin.Engine, path string) (int, Report) {
 	return rec.Code, report
 }
 
-// Anything other than "up" has to answer 503. A new status leaking through as
-// 200 would tell the load balancer to keep sending traffic here.
 func TestReadyMapsStatusToHTTPCode(t *testing.T) {
 	tests := []struct {
 		name     string

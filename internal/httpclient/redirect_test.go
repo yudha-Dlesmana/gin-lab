@@ -9,8 +9,6 @@ import (
 	"gin-boilerplate/internal/config"
 )
 
-// redirectTo starts a downstream that always redirects to target, plus the
-// capture for whatever sits at the other end.
 func redirectTo(t *testing.T, code int) (from string, fromCap, toCap *capture) {
 	t.Helper()
 
@@ -25,17 +23,6 @@ func redirectTo(t *testing.T, code int) (from string, fromCap, toCap *capture) {
 	return src.URL, fromCap, toCap
 }
 
-// The client refuses to follow redirects, and everything else about this
-// package depends on that.
-//
-// Following them costs three things, all measured: each hop runs its own retry
-// loop (a flaky host redirecting to a dead one produced six wire requests for
-// one call), the second host's failures land on this Client's breaker so a
-// healthy first host stops being reachable, and per-attempt timeouts multiply
-// by the number of hops.
-//
-// Refusing turns all of that into one loud 302 that names the URL we asked
-// for, which is what a misconfigured base URL should look like.
 func TestRedirectIsNotFollowed(t *testing.T) {
 	base, fromCap, toCap := redirectTo(t, http.StatusFound)
 
@@ -56,9 +43,6 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 	}
 }
 
-// A redirect is our configuration being wrong, not the downstream being down.
-// Mapping it to Unavailable would tell our own caller to try again, and the
-// retry would ask the same wrong URL forever.
 func TestRedirectIsOurFaultNotTheirs(t *testing.T) {
 	base, _, _ := redirectTo(t, http.StatusFound)
 
@@ -75,15 +59,12 @@ func TestRedirectIsOurFaultNotTheirs(t *testing.T) {
 	if respErr.Status != http.StatusFound {
 		t.Errorf("Status = %d, want 302", respErr.Status)
 	}
-	// The URL we asked for, not the one we were pointed at — that is the one
-	// whoever reads this line has to go and fix.
+
 	if respErr.URL != base+"/somewhere" {
 		t.Errorf("URL = %q, want %q", respErr.URL, base+"/somewhere")
 	}
 }
 
-// Every redirect status, not just the one http.Redirect happens to default to.
-// 307 and 308 are the ones that would replay the request body if followed.
 func TestEveryRedirectStatusStopsAtTheFirstHop(t *testing.T) {
 	for _, code := range []int{
 		http.StatusMovedPermanently,
@@ -115,10 +96,6 @@ func TestEveryRedirectStatusStopsAtTheFirstHop(t *testing.T) {
 	}
 }
 
-// A downstream stuck on a redirect loop must not take the circuit down with
-// it. The host is answering, quickly and correctly — we are asking the wrong
-// question, and opening the circuit would hide that behind an outage that
-// looks like theirs.
 func TestRedirectsDoNotOpenTheBreaker(t *testing.T) {
 	base, fromCap, _ := redirectTo(t, http.StatusFound)
 
@@ -135,8 +112,6 @@ func TestRedirectsDoNotOpenTheBreaker(t *testing.T) {
 	}
 }
 
-// Nor may they be retried: the same wrong URL produces the same 302 three
-// times, at three times the load.
 func TestRedirectsAreNotRetried(t *testing.T) {
 	base, fromCap, _ := redirectTo(t, http.StatusFound)
 

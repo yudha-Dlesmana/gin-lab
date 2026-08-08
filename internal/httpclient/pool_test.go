@@ -9,10 +9,6 @@ import (
 	"testing"
 )
 
-// barrier holds every arriving request until n of them are in the handler at
-// once, which is the only way to force n simultaneous connections. Firing n
-// goroutines is not enough on its own: the transport happily serves them one
-// after another on a single connection if they do not overlap.
 type barrier struct {
 	mu      sync.Mutex
 	arrived int
@@ -35,23 +31,6 @@ func (b *barrier) wait() {
 	<-b.release
 }
 
-// The transport is a clone of http.DefaultTransport with MaxIdleConnsPerHost
-// raised to MaxIdleConns. The stdlib default is 0, which means
-// DefaultMaxIdleConnsPerHost — two.
-//
-// Two is wrong here by construction rather than by measurement: one Client
-// serves exactly one downstream, so every connection in its pool goes to the
-// same host, and a per-host ceiling below the total ceiling can only ever
-// throttle this client. It cannot protect anything.
-//
-// The cost of getting it wrong is invisible in a functional test and shows up
-// as connection churn under load — a fresh TCP handshake, and a fresh TLS
-// handshake over that, for every request past the second concurrent one.
-//
-// Two bursts of five, each held until all five are in flight:
-//   - per-host 2   -> three of the five idle connections are dropped after the
-//     first burst, so the second burst dials three more: 8 in total.
-//   - per-host 100 -> all five stay in the pool and are reused: 5 in total.
 func TestIdleConnectionsAreNotCappedBelowTheTotal(t *testing.T) {
 	const burst = 5
 

@@ -19,8 +19,6 @@ const (
 	testHold    = 600 * time.Millisecond
 )
 
-// wire is the client's view of a response, kept as values rather than an
-// *http.Response so the body is read and closed in exactly one place.
 type wire struct {
 	status  int
 	header  http.Header
@@ -28,23 +26,12 @@ type wire struct {
 	elapsed time.Duration
 }
 
-// served runs h behind Timeout against a real listener.
-//
-// A real server rather than httptest.NewRecorder, because half of what is being
-// asserted only exists on the wire: net/http sniffs the Content-Type of a body
-// nobody declared, and a response that is written but not delivered looks
-// identical to a recorder.
 func served(t *testing.T, h http.Handler, req func(string) *http.Request) wire {
 	t.Helper()
 
 	srv := httptest.NewServer(Timeout(h, testTimeout))
 	t.Cleanup(srv.Close)
 
-	// The client's own deadline is not belt and braces. Take the wrapper away
-	// and the request context never gets a deadline at all, so a handler waiting
-	// on Done waits for a client that is waiting for it: without this the
-	// failure is a hung test that ends at the package timeout rather than a
-	// message naming the cause.
 	client := &http.Client{Timeout: testTimeout + testHold}
 
 	start := time.Now()
@@ -69,9 +56,6 @@ func get(url string) *http.Request {
 	return req
 }
 
-// overrunning keeps working after its deadline fires, which is the only handler
-// shape that can tell a bounded request apart from one that merely reports a
-// timeout once the work happens to finish.
 func overrunning() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
@@ -87,8 +71,7 @@ func TestOverrunAnswers504AsJSONWhenTheDeadlineFires(t *testing.T) {
 		t.Errorf("status = %d, want %d: http.TimeoutHandler writes 503 on its own, and the "+
 			"apperror mapping calls this 504", got.status, http.StatusGatewayTimeout)
 	}
-	// Not a nicety. The response is delivered when the deadline fires, not when
-	// the handler finally returns, and only a duration can tell the two apart.
+
 	if got.elapsed > testTimeout+testHold/2 {
 		t.Errorf("client waited %v for a %v deadline: the response is delivered when the "+
 			"handler finishes", got.elapsed.Round(time.Millisecond), testTimeout)
@@ -103,9 +86,6 @@ func TestOverrunAnswers504AsJSONWhenTheDeadlineFires(t *testing.T) {
 	}
 }
 
-// The deadline is the whole reason this wrapper exists: without it a Gin
-// request context reports Deadline() has=false and nothing downstream — not the
-// httpclient, not gorm, not redis — can ever stop early.
 func TestTheHandlerContextCarriesTheDeadline(t *testing.T) {
 	type observed struct {
 		set       bool
@@ -134,10 +114,6 @@ func TestTheHandlerContextCarriesTheDeadline(t *testing.T) {
 	}
 }
 
-// A dependency being down is a 503 the handler means, and it has to survive.
-// The fired deadline is the only thing separating it from the 503 that
-// http.TimeoutHandler writes for itself, which is why the writer checks the
-// context rather than the status alone.
 func TestAHandlersOwn503IsNotRewritten(t *testing.T) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -156,8 +132,6 @@ func TestAHandlersOwn503IsNotRewritten(t *testing.T) {
 	}
 }
 
-// Everything a handler that finished in time wrote has to pass through
-// untouched. The wrapper only owns the response it produces itself.
 func TestAFastHandlerPassesThrough(t *testing.T) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("X-Handler", "ran")
@@ -178,10 +152,6 @@ func TestAFastHandlerPassesThrough(t *testing.T) {
 	}
 }
 
-// The id is minted out here rather than left to RequestID, and the timeout path
-// is the reason: an id set inside the engine lives on the buffered writer, and
-// the branch that writes a timeout never copies those headers back. Asserting
-// it on a fast response would pass either way.
 func TestTheTimeoutResponseCarriesARequestID(t *testing.T) {
 	got := served(t, overrunning(), get)
 
@@ -190,10 +160,6 @@ func TestTheTimeoutResponseCarriesARequestID(t *testing.T) {
 	}
 }
 
-// An inbound id has to be reused, not replaced. Minting a second one out here
-// would leave the caller's id on the request and a different one on the
-// response header — two names for one call, and the log line agreeing with
-// neither.
 func TestAnInboundRequestIDIsReused(t *testing.T) {
 	const id = "caller-supplied-id"
 
@@ -218,11 +184,6 @@ func TestAnInboundRequestIDIsReused(t *testing.T) {
 	}
 }
 
-// The wrapper echoes the id straight onto the response, so it has to run the
-// same sanitising RequestID does — an unchecked one is whatever the caller
-// decided to put on our response, and it reaches every log pipeline that reads
-// the header. Anything worse than this, a CRLF for instance, never gets the
-// chance: net/http refuses to send it.
 func TestAMalformedInboundRequestIDIsReplaced(t *testing.T) {
 	const bad = "not a valid id"
 
@@ -244,10 +205,6 @@ func TestAMalformedInboundRequestIDIsReplaced(t *testing.T) {
 	}
 }
 
-// reqctx.TimedOut is what Logger and Metrics read to report 504 for a response
-// they never see. Both hand it the request's context; handing it a *gin.Context
-// compiles and is always false, because gin.Context.Err() returns nil unless
-// engine.ContextWithFallback is set.
 func TestTimedOutReadsTheDeadlineNotTheCancellation(t *testing.T) {
 	expired, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
 	defer cancel()
