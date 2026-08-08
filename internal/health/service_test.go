@@ -1,8 +1,12 @@
 package health
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -68,10 +72,77 @@ func TestReadyReportsDownWhenAnyCheckerFails(t *testing.T) {
 			if c.Status != StatusDown {
 				t.Errorf("redis: Status = %q, want %q", c.Status, StatusDown)
 			}
-			if c.Error != failure.Error() {
-				t.Errorf("redis: Error = %q, want %q", c.Error, failure)
-			}
 		}
+	}
+}
+
+// The readiness body is read by whatever can reach the pod network, and a
+// driver error names the host and port it failed to reach. Which dependency is
+// down is the diagnostic value and it stays; why it is down belongs in the log,
+// where the audience is already inside.
+//
+// Serialised rather than inspected field by field: a field can be dropped from
+// the struct and reintroduced under another name, and only the JSON says what
+// actually leaves the process.
+func TestAFailingCheckKeepsItsCauseOutOfTheResponse(t *testing.T) {
+	const secret = "dial tcp 10.4.2.9:6379: connection refused"
+
+	report := NewService(&fakeChecker{name: "redis", err: errors.New(secret)}).
+		Ready(context.Background())
+
+	body, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	if strings.Contains(string(body), "10.4.2.9") || strings.Contains(string(body), secret) {
+		t.Errorf("the response carries the driver's error: %s", body)
+	}
+	if !strings.Contains(string(body), StatusDown) || !strings.Contains(string(body), "redis") {
+		t.Errorf("the response no longer says which dependency is down: %s", body)
+	}
+}
+
+// The cause has to survive somewhere, or removing it from the body is just
+// deleting the only evidence. It goes through WarnContext with the probe's
+// context, so it lands with the ids the rest of the request carries.
+func TestAFailingCheckLogsItsCause(t *testing.T) {
+	const cause = "dial tcp 10.4.2.9:6379: connection refused"
+
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	NewService(&fakeChecker{name: "redis", err: errors.New(cause)}).
+		Ready(context.Background())
+
+	line := buf.String()
+	if !strings.Contains(line, cause) {
+		t.Errorf("the cause reached neither the body nor the log: %s", line)
+	}
+	if !strings.Contains(line, `"check":"redis"`) {
+		t.Errorf("the line does not name the checker: %s", line)
+	}
+	if !strings.Contains(line, `"level":"WARN"`) {
+		t.Errorf("level is not WARN: one dependency down is already answered by the 503, "+
+			"so this line explains it rather than raising a second alarm: %s", line)
+	}
+}
+
+// A healthy pod is probed every few seconds forever. The admin engine runs
+// without Logger for exactly that reason, and a line per successful check
+// would put it back one layer down.
+func TestAPassingCheckLogsNothing(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	NewService(&fakeChecker{name: "postgres"}).Ready(context.Background())
+
+	if buf.Len() != 0 {
+		t.Errorf("a healthy probe wrote %s", buf.String())
 	}
 }
 

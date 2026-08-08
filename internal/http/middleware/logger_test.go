@@ -1,7 +1,9 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -111,6 +113,41 @@ func TestLoggerReportsATimedOutRequestAsGatewayTimeout(t *testing.T) {
 	if got := logs.records[0].Level; got != slog.LevelWarn {
 		t.Errorf("level = %v, want %v: a timeout that logs at INFO is a failure nothing "+
 			"will ever query for", got, slog.LevelWarn)
+	}
+}
+
+// slog.Duration is the trap this replaces, and it is invisible in development:
+// a TextHandler renders it as 2.004911235s, so the field reads correctly on a
+// laptop. A JSONHandler renders the same value as 2004911235 — a bare number
+// with the unit stated nowhere, in the only format production actually writes.
+//
+// So the assertion has to run through JSON, and it has to reject a number
+// rather than merely accept a string.
+func TestLatencyCarriesItsUnitInJSON(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	engine := gin.New()
+	engine.Use(Logger())
+	engine.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+	engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/ping", nil))
+
+	var line map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
+		t.Fatalf("unmarshal %s: %v", buf.String(), err)
+	}
+
+	latency, ok := line["latency"].(string)
+	if !ok {
+		t.Fatalf("latency = %#v, want a string: slog.Duration writes raw nanoseconds in "+
+			"JSON and nothing on the line says so", line["latency"])
+	}
+	if _, err := time.ParseDuration(latency); err != nil {
+		t.Errorf("latency = %q, want something time.ParseDuration accepts", latency)
 	}
 }
 

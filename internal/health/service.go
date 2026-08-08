@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -86,7 +87,10 @@ func (s *Service) check(ctx context.Context, c Checker) Result {
 	}
 	if err != nil {
 		res.Status = StatusDown
-		res.Error = err.Error()
+		slog.WarnContext(ctx, "health check failed",
+			slog.String("check", c.Name()),
+			slog.String("error", err.Error()),
+		)
 	}
 	return res
 }

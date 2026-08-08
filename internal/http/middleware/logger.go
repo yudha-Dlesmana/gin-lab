@@ -29,7 +29,7 @@ func Logger() gin.HandlerFunc {
 				slog.String("method", method),
 				slog.String("path", path),
 				slog.Int("status", status),
-				slog.Duration("latency", time.Since(start)),
+				slog.String("latency", time.Since(start).String()),
 				slog.String("ip", gctx.ClientIP()),
 			}
 			if query != "" {

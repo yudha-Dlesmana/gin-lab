@@ -8,6 +8,11 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+var redisTracingOptions = []redisotel.TracingOption{
+	redisotel.WithCallerEnabled(false),
+	redisotel.WithDBStatement(false),
+}
+
 func NewRedis(ctx context.Context, c config.RedisConfig) (*redis.Client, error) {
 	client := redis.NewClient(&redis.Options{
 		Addr:     c.Addr(),
@@ -21,7 +26,7 @@ func NewRedis(ctx context.Context, c config.RedisConfig) (*redis.Client, error) 
 	}
 
 	if err := redisotel.InstrumentTracing(client,
-		redisotel.WithCallerEnabled(false),
+		redisTracingOptions...,
 	); err != nil {
 		_ = client.Close()
 		return nil, err
