@@ -15,20 +15,13 @@ linters:
     errcheck:
       exclude-functions:
         - (io.Closer).Close
-        
+
   exclusions:
     rules:
-      # noctx wants ListenConfig.Listen and NewRequestWithContext. Both are the
-      # right call in a server; in a test they only add ceremony to a request
-      # that lives for three lines.
       - path: _test\.go
         linters:
           - noctx
-          
-      # bodyclose cannot follow a *http.Response through a RoundTripper chain:
-      # the response these lines produce is returned to the caller, which is the
-      # only place that can close it.
+
       - path: internal/httpclient/
         linters:
           - bodyclose
-        

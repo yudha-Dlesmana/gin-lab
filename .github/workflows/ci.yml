@@ -9,9 +9,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -21,21 +25,21 @@ jobs:
 
       - name: Build and vet
         run: |
-          go build ./...
-          go vet ./...
+          make check
 
       - name: Test
-        run: go test -race -timeout 5m ./...
-      
+        run: |
+          make test-race
+
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.12.2
-      
+
       - name: Install swag
         run: |
           go install github.com/swaggo/swag/cmd/swag@v1.16.4
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      
+
       - name: Docs are in sync with the routes
         run: |
           make docs-check

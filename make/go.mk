@@ -9,7 +9,7 @@ test:		## run unit test
 
 test-race:	## run unit test with the race detector
 			go test -race -timeout 5m ./...
-	
+
 lint:		## golangci-lint over everything
 			golangci-lint run ./...
 

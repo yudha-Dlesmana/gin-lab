@@ -1,6 +1,6 @@
 .PHONY: migrate-create migrate-up migrate-down migrate-version
 
-migrate-create:		## create fair migration: make migrate-create name=create_xxx_table 
+migrate-create:		## create fair migration: make migrate-create name=create_xxx_table
 					migrate create -ext sql -dir migrations -seq $(name)
 
 migrate-up:			## apply all migration: make migrate-up DB_URL="postgres://user:pass@host:port/dbname?sslmode=disable"
