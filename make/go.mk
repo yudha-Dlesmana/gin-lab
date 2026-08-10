@@ -7,8 +7,12 @@ check:		## Compile + static analysis
 test:		## run unit test
 			go test ./...
 
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+RACE_ENV := CGO_LDFLAGS=-Wl,-w
+endif
 test-race:	## run unit test with the race detector
-			go test -race -timeout 5m ./...
+			$(RACE_ENV) go test -race -timeout 5m ./...
 
 lint:		## golangci-lint over everything
 			golangci-lint run ./...
