@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gin-boilerplate
+  labels:
+    app: gin-boilerplate
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gin-boilerplate
+  template:
+    metadata:
+      labels:
+        app: gin-boilerplate
+    spec:
+      terminationGracePeriodSeconds: 45
+      imagePullSecrets:
+        - name: ghcr
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: server
+          image: ghcr.io/yudha-dlesmana/gin-boilerplate:0.1.0-rc.1
+          ports:
+            - name: http
+              containerPort: 4000
+            - name: admin
+              containerPort: 4001
+          envFrom:
+            - configMapRef:
+                name: gin-boilerplate
+            - secretRef:
+                name: gin-boilerplate
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: admin
+            periodSeconds: 2
+            failureThreshold: 15
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: admin
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: admin
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

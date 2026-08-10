@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gin-boilerplate
+  labels:
+    app: gin-boilerplate
+spec:
+  type: ClusterIP
+  selector:
+    app: gin-boilerplate
+  ports:
+    - name: http
+      port: 4000
+      targetPort: http

@@ -1,0 +1,250 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+type configMapFile struct {
+	Data map[string]string `yaml:"data"`
+}
+
+type secretFile struct {
+	StringData map[string]string `yaml:"stringData"`
+}
+
+type serviceFile struct {
+	Spec struct {
+		Ports []struct {
+			Name string `yaml:"name"`
+			Port int    `yaml:"port"`
+		} `yaml:"ports"`
+	} `yaml:"spec"`
+}
+
+type probeSpec struct {
+	HTTPGet struct {
+		Path string `yaml:"path"`
+		Port string `yaml:"port"`
+	} `yaml:"httpGet"`
+}
+
+type deploymentFile struct {
+	Spec struct {
+		Template struct {
+			Spec struct {
+				TerminationGracePeriodSeconds int `yaml:"terminationGracePeriodSeconds"`
+				SecurityContext               struct {
+					RunAsUser int `yaml:"runAsUser"`
+				} `yaml:"securityContext"`
+				Containers []struct {
+					Ports []struct {
+						Name          string `yaml:"name"`
+						ContainerPort int    `yaml:"containerPort"`
+					} `yaml:"ports"`
+					StartupProbe   probeSpec `yaml:"startupProbe"`
+					ReadinessProbe probeSpec `yaml:"readinessProbe"`
+					LivenessProbe  probeSpec `yaml:"livenessProbe"`
+				} `yaml:"containers"`
+			} `yaml:"spec"`
+		} `yaml:"template"`
+	} `yaml:"spec"`
+}
+
+func manifest(t *testing.T, name string, out any) {
+	t.Helper()
+
+	path := filepath.Join(moduleRoot(t), "deploy", name)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read deploy/%s: %v", name, err)
+	}
+	if err := yaml.Unmarshal(raw, out); err != nil {
+		t.Fatalf("parse deploy/%s: %v", name, err)
+	}
+}
+
+func manifestConfigMap(t *testing.T) map[string]string {
+	t.Helper()
+
+	var cm configMapFile
+	manifest(t, "configmap.yaml", &cm)
+
+	return cm.Data
+}
+
+func podSpec(t *testing.T) deploymentFile {
+	t.Helper()
+
+	var dep deploymentFile
+	manifest(t, "deployment.yaml", &dep)
+
+	if n := len(dep.Spec.Template.Spec.Containers); n != 1 {
+		t.Fatalf("containers = %d, want 1: these tests read the first one", n)
+	}
+
+	return dep
+}
+
+func TestEveryConfigKeyReachesTheCluster(t *testing.T) {
+	var sec secretFile
+	manifest(t, "secret.yaml.example", &sec)
+	data := manifestConfigMap(t)
+
+	declared := tagged(t, reflect.TypeFor[Config]())
+
+	for _, key := range declared {
+		_, inConfigMap := data[key]
+		_, inSecret := sec.StringData[key]
+
+		if !inConfigMap && !inSecret {
+			t.Errorf("%s is read from the environment but is in neither deploy/configmap.yaml nor "+
+				"deploy/secret.yaml.example: the pod never receives it and falls back to the "+
+				"default, which points at localhost — a service that starts and quietly talks to "+
+				"nothing", key)
+		}
+		if inConfigMap && inSecret {
+			t.Errorf("%s is in both the ConfigMap and the Secret: envFrom applies the two in "+
+				"order, so one silently wins, and neither file says which", key)
+		}
+	}
+
+	for key := range data {
+		if !slices.Contains(declared, key) {
+			t.Errorf("configmap.yaml carries %s but no mapstructure tag reads it: either it was "+
+				"renamed on one side only, or it stopped being a setting", key)
+		}
+	}
+	for key := range sec.StringData {
+		if !slices.Contains(declared, key) {
+			t.Errorf("secret.yaml.example carries %s but no mapstructure tag reads it", key)
+		}
+	}
+}
+
+func TestGracePeriodOutlastsTheDrain(t *testing.T) {
+	data := manifestConfigMap(t)
+
+	drain, err := time.ParseDuration(data["SHUTDOWN_DRAIN_DELAY"])
+	if err != nil {
+		t.Fatalf("SHUTDOWN_DRAIN_DELAY = %q: %v", data["SHUTDOWN_DRAIN_DELAY"], err)
+	}
+	timeout, err := time.ParseDuration(data["SHUTDOWN_TIMEOUT"])
+	if err != nil {
+		t.Fatalf("SHUTDOWN_TIMEOUT = %q: %v", data["SHUTDOWN_TIMEOUT"], err)
+	}
+
+	budget := drain + timeout
+	grace := time.Duration(podSpec(t).Spec.Template.Spec.TerminationGracePeriodSeconds) * time.Second
+
+	if grace <= budget {
+		t.Errorf("terminationGracePeriodSeconds = %v, but the shutdown budget is %v (%v drain + "+
+			"%v timeout): kubelet sends SIGKILL before the drain finishes, so every rolling "+
+			"update drops the requests still in flight — the exact failure the drain exists to "+
+			"prevent", grace, budget, drain, timeout)
+	}
+}
+
+func TestTheServiceNeverExposesTheAdminPort(t *testing.T) {
+	data := manifestConfigMap(t)
+
+	admin, err := strconv.Atoi(data["ADMIN_PORT"])
+	if err != nil {
+		t.Fatalf("ADMIN_PORT = %q: %v", data["ADMIN_PORT"], err)
+	}
+	app, err := strconv.Atoi(data["PORT"])
+	if err != nil {
+		t.Fatalf("PORT = %q: %v", data["PORT"], err)
+	}
+
+	var svc serviceFile
+	manifest(t, "service.yaml", &svc)
+
+	exposed := make([]int, 0, len(svc.Spec.Ports))
+	for _, p := range svc.Spec.Ports {
+		exposed = append(exposed, p.Port)
+	}
+
+	if slices.Contains(exposed, admin) {
+		t.Errorf("the Service exposes ADMIN_PORT (%d): /debug/pprof/cmdline then hands the process "+
+			"arguments to anything in the cluster, and goroutine?debug=2 hands over every stack "+
+			"trace. The probes do not need it — kubelet reaches the pod IP directly", admin)
+	}
+	if !slices.Contains(exposed, app) {
+		t.Errorf("the Service exposes %v, none of them PORT (%d): nothing can reach the API, and "+
+			"DOWNSTREAMS_EXAMPLE_URL points at this Service, so the service cannot even call "+
+			"itself", exposed, app)
+	}
+}
+
+func TestEveryProbeTargetsTheAdminPort(t *testing.T) {
+	data := manifestConfigMap(t)
+
+	admin, err := strconv.Atoi(data["ADMIN_PORT"])
+	if err != nil {
+		t.Fatalf("ADMIN_PORT = %q: %v", data["ADMIN_PORT"], err)
+	}
+
+	container := podSpec(t).Spec.Template.Spec.Containers[0]
+
+	adminName := ""
+	for _, p := range container.Ports {
+		if p.ContainerPort == admin {
+			adminName = p.Name
+		}
+	}
+	if adminName == "" {
+		t.Fatalf("no containerPort matches ADMIN_PORT (%d): the probes have nothing to name", admin)
+	}
+
+	probes := map[string]probeSpec{
+		"startupProbe":   container.StartupProbe,
+		"readinessProbe": container.ReadinessProbe,
+		"livenessProbe":  container.LivenessProbe,
+	}
+	for name, p := range probes {
+		if p.HTTPGet.Port != adminName {
+			t.Errorf("%s targets port %q, want %q: /health/* is registered on the admin engine "+
+				"only, so a probe pointed at the API port fails forever and the pod is killed on "+
+				"a loop", name, p.HTTPGet.Port, adminName)
+		}
+	}
+
+	if got := probes["livenessProbe"].HTTPGet.Path; got != "/health/live" {
+		t.Errorf("livenessProbe path = %q, want /health/live: readiness checks the dependencies, "+
+			"so using it for liveness restarts the pod whenever Postgres blinks", got)
+	}
+}
+
+var dockerfileUID = regexp.MustCompile(`adduser[^\n]*?-u\s+(\d+)`)
+
+func TestRunAsUserMatchesTheDockerfile(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "Dockerfile"))
+	if err != nil {
+		t.Fatalf("read Dockerfile: %v", err)
+	}
+
+	m := dockerfileUID.FindSubmatch(raw)
+	if m == nil {
+		t.Fatal("no `adduser -u <uid>` in the Dockerfile: the image no longer creates the user " +
+			"the Deployment insists on running as")
+	}
+	want, err := strconv.Atoi(string(m[1]))
+	if err != nil {
+		t.Fatalf("uid %q in the Dockerfile: %v", m[1], err)
+	}
+
+	got := podSpec(t).Spec.Template.Spec.SecurityContext.RunAsUser
+	if got != want {
+		t.Errorf("runAsUser = %d, Dockerfile creates uid %d: the container starts as a uid that "+
+			"owns nothing in its own image", got, want)
+	}
+}

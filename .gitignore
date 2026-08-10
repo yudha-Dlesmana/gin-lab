@@ -1,6 +1,10 @@
 .env*
 !.env.example
 
+deploy/secret.yaml
+
 tmp/
+
+.DS_Store
 
 TODO.md
