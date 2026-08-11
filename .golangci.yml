@@ -25,3 +25,8 @@ linters:
       - path: internal/httpclient/
         linters:
           - bodyclose
+
+      - path: dto\.go
+        text: "S1016"
+        linters:
+          - staticcheck

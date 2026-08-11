@@ -17,6 +17,7 @@ image-run:		## Run the image on the shared infra network
 					-e POSTGRES_HOST=postgres -e POSTGRES_PORT=5432 \
 					-e REDIS_HOST=redis -e REDIS_PORT=6379 \
 					-e MINIO_ENDPOINT=minio:9000 \
+					-e TRACING_ENDPOINT=http://jaeger:4318 \
 					$(IMAGE):$(TAG)
 
 image-shell:	## Open a shell inside the image

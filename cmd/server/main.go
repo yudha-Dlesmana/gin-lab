@@ -127,7 +127,7 @@ func runMigrate() error {
 	}
 
 	slog.Info("schema migrated",
-		slog.Uint64("version", uint64(applied)),
+		slog.Uint64("schema_version", uint64(applied)),
 		slog.Bool("dirty", dirty),
 	)
 
