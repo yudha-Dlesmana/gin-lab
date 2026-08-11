@@ -7,6 +7,8 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -111,8 +113,31 @@ func TestDSNEscapesSpecialCharacters(t *testing.T) {
 	}
 }
 
+func clearConfigEnv(t *testing.T) {
+	t.Helper()
+
+	keys := tagged(t, reflect.TypeOf(Config{}))
+	if len(keys) == 0 {
+		t.Fatal("no mapstructure keys found on Config: nothing would be cleared and every default assertion below would read the ambient environment")
+	}
+
+	for _, key := range keys {
+		old, ok := os.LookupEnv(key)
+		if !ok {
+			continue
+		}
+		t.Setenv(key, old)
+
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatalf("unset %s: %v", key, err)
+		}
+	}
+}
+
 func setRequiredEnv(t *testing.T) {
 	t.Helper()
+
+	clearConfigEnv(t)
 
 	t.Setenv("POSTGRES_USER", "app")
 	t.Setenv("POSTGRES_PASSWORD", secretValue)
