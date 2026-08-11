@@ -2,16 +2,23 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"gin-boilerplate/internal/app"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/logging"
+	"gin-boilerplate/migrations"
+
+	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 )
 
 var version = "dev"
@@ -23,6 +30,15 @@ var version = "dev"
 // @BasePath					/
 // @securityDefinitions
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		if err := runMigrate(); err != nil {
+			slog.Error("fatal", slog.String("error", err.Error()))
+			os.Exit(1)
+		}
+
+		return
+	}
+
 	if err := run(); err != nil {
 		slog.Error("fatal", slog.String("error", err.Error()))
 		os.Exit(1)
@@ -73,6 +89,49 @@ func run() error {
 	}
 
 	return runErr
+}
+
+func runMigrate() error {
+	cfg, err := config.Load(version)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+	setupLogger(cfg.App)
+
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		return fmt.Errorf("open migrations: %w", err)
+	}
+	defer func() { _ = src.Close() }()
+
+	dsn := "pgx5://" + strings.TrimPrefix(cfg.Postgres.DSN(), "postgres://")
+
+	m, err := migrate.NewWithSourceInstance("iofs", src, dsn)
+	if err != nil {
+		return fmt.Errorf("open migrator: %w", err)
+	}
+	defer func() { _, _ = m.Close() }()
+
+	switch err := m.Up(); {
+	case err == nil:
+	case errors.Is(err, migrate.ErrNoChange):
+		slog.Info("schema already up to date")
+		return nil
+	default:
+		return fmt.Errorf("apply migrations: %w", err)
+	}
+
+	applied, dirty, err := m.Version()
+	if err != nil {
+		return fmt.Errorf("read schema version: %w", err)
+	}
+
+	slog.Info("schema migrated",
+		slog.Uint64("version", uint64(applied)),
+		slog.Bool("dirty", dirty),
+	)
+
+	return nil
 }
 
 func setupLogger(cfg config.AppConfig) {

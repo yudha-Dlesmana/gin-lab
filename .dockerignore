@@ -14,6 +14,5 @@ server
 # not read by the build
 Makefile
 make/
-migrations/
 README*
 .air.toml

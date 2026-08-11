@@ -45,7 +45,13 @@ type deploymentFile struct {
 				SecurityContext               struct {
 					RunAsUser int `yaml:"runAsUser"`
 				} `yaml:"securityContext"`
+				InitContainers []struct {
+					Name    string   `yaml:"name"`
+					Image   string   `yaml:"image"`
+					Command []string `yaml:"command"`
+				} `yaml:"initContainers"`
 				Containers []struct {
+					Image string `yaml:"image"`
 					Ports []struct {
 						Name          string `yaml:"name"`
 						ContainerPort int    `yaml:"containerPort"`
@@ -221,6 +227,34 @@ func TestEveryProbeTargetsTheAdminPort(t *testing.T) {
 	if got := probes["livenessProbe"].HTTPGet.Path; got != "/health/live" {
 		t.Errorf("livenessProbe path = %q, want /health/live: readiness checks the dependencies, "+
 			"so using it for liveness restarts the pod whenever Postgres blinks", got)
+	}
+}
+
+func TestTheMigrationInitContainerRunsTheSameImage(t *testing.T) {
+	spec := podSpec(t).Spec.Template.Spec
+
+	if len(spec.InitContainers) == 0 {
+		t.Fatal("no initContainers: nothing applies the migrations, so a copied service deploys " +
+			"onto whatever schema happens to already be there")
+	}
+
+	app := spec.Containers[0].Image
+	for _, init := range spec.InitContainers {
+		if init.Image != app {
+			t.Errorf("initContainer %q runs %s while the server runs %s: the schema and the code "+
+				"that reads it come from two different builds, and nothing fails loudly — the pod "+
+				"goes Ready and only some queries break", init.Name, init.Image, app)
+		}
+	}
+}
+
+func TestTheMigrationInitContainerDoesNotStartTheServer(t *testing.T) {
+	for _, init := range podSpec(t).Spec.Template.Spec.InitContainers {
+		if len(init.Command) < 2 || init.Command[len(init.Command)-1] != "migrate" {
+			t.Errorf("initContainer %q runs %v: without the migrate subcommand the binary starts "+
+				"the HTTP server instead, the init container never exits, and the pod hangs in "+
+				"Init forever without ever reporting an error", init.Name, init.Command)
+		}
 	}
 }
 
