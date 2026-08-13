@@ -12,7 +12,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
   -ldflags="-s -w -X main.version=${VERSION}" \
   -o /out/server ./cmd/server
 
-FROM alpine:3.21 AS runtime
+FROM alpine:3.24 AS runtime
 RUN apk add --no-cache ca-certificates \
   && adduser -D -u 10001 app
 USER 10001:10001
