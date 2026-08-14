@@ -5,6 +5,7 @@ metadata:
 data:
   SERVICE_NAME: "gin-boilerplate"
   ENV: "production"
+  LOG_LEVEL: "info"
   PORT: "4000"
   ADMIN_PORT: "4001"
 

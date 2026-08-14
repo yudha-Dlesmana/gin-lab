@@ -50,7 +50,12 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	setupLogger(cfg.App)
+
+	err = setupLogger(cfg.App)
+	if err != nil {
+		return fmt.Errorf("...: %w", err)
+	}
+
 	startupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -96,7 +101,11 @@ func runMigrate() error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	setupLogger(cfg.App)
+
+	err = setupLogger(cfg.App)
+	if err != nil {
+		return fmt.Errorf("...: %w", err)
+	}
 
 	src, err := iofs.New(migrations.FS, ".")
 	if err != nil {
@@ -134,12 +143,16 @@ func runMigrate() error {
 	return nil
 }
 
-func setupLogger(cfg config.AppConfig) {
-	opts := &slog.HandlerOptions{Level: slog.LevelInfo}
+func setupLogger(cfg config.AppConfig) error {
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
+		return err
+	}
+
+	opts := &slog.HandlerOptions{Level: level}
 
 	var handler slog.Handler
 	if cfg.IsDevelopment() {
-		opts.Level = slog.LevelDebug
 		handler = slog.NewTextHandler(os.Stdout, opts)
 	} else {
 		handler = slog.NewJSONHandler(os.Stdout, opts)
@@ -149,4 +162,6 @@ func setupLogger(cfg config.AppConfig) {
 		slog.String("service", cfg.Name),
 		slog.String("version", cfg.Version),
 	))
+
+	return nil
 }

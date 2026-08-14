@@ -34,6 +34,7 @@ type AppConfig struct {
 	Name      string `mapstructure:"SERVICE_NAME" validate:"required"`
 	Version   string `validate:"required"`
 	Env       string `mapstructure:"ENV" validate:"required,oneof=development production"`
+	LogLevel  string `mapstructure:"LOG_LEVEL" validate:"required,oneof=debug info warn error"`
 	Port      string `mapstructure:"PORT" validate:"required,numeric"`
 	AdminPort string `mapstructure:"ADMIN_PORT" validate:"required,numeric,nefield=Port"`
 }
@@ -168,6 +169,7 @@ func Load(version string) (Config, error) {
 	}
 	vi.SetDefault("SERVICE_NAME", "gin-boilerplate")
 	vi.SetDefault("ENV", "development")
+	vi.SetDefault("LOG_LEVEL", "info")
 	vi.SetDefault("PORT", "8080")
 	vi.SetDefault("ADMIN_PORT", "8081")
 
@@ -218,6 +220,7 @@ func Load(version string) (Config, error) {
 			Name:      vi.GetString("SERVICE_NAME"),
 			Version:   version,
 			Env:       vi.GetString("ENV"),
+			LogLevel:  vi.GetString("LOG_LEVEL"),
 			Port:      vi.GetString("PORT"),
 			AdminPort: vi.GetString("ADMIN_PORT"),
 		},
