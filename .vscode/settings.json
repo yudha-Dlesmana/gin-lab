@@ -1,0 +1,21 @@
+{
+    "files.insertFinalNewline": true,
+    "files.trimTrailingWhitespace": true,
+
+    "[go]": {
+        "editor.insertSpaces": false,
+        "editor.formatOnSave": true,
+        "editor.codeActionsOnSave": {
+            "source.organizeImports": "explicit"
+        }
+    },
+
+    "gopls": {
+        "build.buildFlags": ["-tags=integration"],
+        "ui.semanticTokens": true
+    },
+
+    "go.testTags": "integration",
+    "go.lintTool": "golangci-lint",
+    "go.lintFlags": ["--fast-only"]
+}
