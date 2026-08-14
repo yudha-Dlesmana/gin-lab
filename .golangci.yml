@@ -1,20 +1,31 @@
 version: "2"
 
-formatters:
-  enable:
-    - gofmt
-
 linters:
   default: standard
   enable:
     - bodyclose
     - errorlint
     - noctx
+    - sloglint
+    - predeclared
+    - unparam
+    - nilerr
+    - errname
+    - sqlclosecheck
+    - rowserrcheck
+    - usetesting
+    - spancheck
+    - misspell
 
   settings:
     errcheck:
       exclude-functions:
         - (io.Closer).Close
+
+    sloglint:
+      attr-only: true
+      no-mixed-args: true
+      key-naming-case: snake
 
   exclusions:
     rules:
@@ -30,3 +41,11 @@ linters:
         text: "S1016"
         linters:
           - staticcheck
+
+formatters:
+  enable:
+    - gofmt
+
+run:
+  build-tags:
+    - integration

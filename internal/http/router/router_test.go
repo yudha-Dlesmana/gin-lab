@@ -48,7 +48,7 @@ func silenceLogs(t *testing.T) {
 	t.Helper()
 
 	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	slog.SetDefault(slog.New(slog.DiscardHandler))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 }
 
@@ -527,7 +527,7 @@ func traced(t *testing.T) (*tracetest.SpanRecorder, *captureLogs) {
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 
-	logs := &captureLogs{Handler: slog.NewTextHandler(io.Discard, nil)}
+	logs := &captureLogs{Handler: slog.DiscardHandler}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(logging.New(logs)))
 	t.Cleanup(func() { slog.SetDefault(prev) })

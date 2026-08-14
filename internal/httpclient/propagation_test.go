@@ -16,7 +16,7 @@ import (
 )
 
 func TestRequestIDFromContextReachesTheDownstream(t *testing.T) {
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -25,7 +25,7 @@ func TestRequestIDFromContextReachesTheDownstream(t *testing.T) {
 		t.Fatalf("JSON() error = %v, want nil", err)
 	}
 
-	calls := cap.all()
+	calls := capt.all()
 	if len(calls) != 1 {
 		t.Fatalf("calls = %d, want 1", len(calls))
 	}
@@ -35,7 +35,7 @@ func TestRequestIDFromContextReachesTheDownstream(t *testing.T) {
 }
 
 func TestNoRequestIDInContextSendsNoHeader(t *testing.T) {
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -43,7 +43,7 @@ func TestNoRequestIDInContextSendsNoHeader(t *testing.T) {
 		t.Fatalf("JSON() error = %v, want nil", err)
 	}
 
-	calls := cap.all()
+	calls := capt.all()
 	if len(calls) != 1 {
 		t.Fatalf("calls = %d, want 1", len(calls))
 	}
@@ -53,12 +53,12 @@ func TestNoRequestIDInContextSendsNoHeader(t *testing.T) {
 }
 
 func TestRequestIDIsPresentOnEveryAttempt(t *testing.T) {
-	srv, cap := serve(t, status)
+	srv, capt := serve(t, status)
 
 	ctx := reqctx.WithRequestID(t.Context(), "abc123")
 	_ = newClient(srv.URL).JSON(ctx, http.MethodGet, "/status/500", nil, nil)
 
-	calls := cap.all()
+	calls := capt.all()
 	if len(calls) != 3 {
 		t.Fatalf("attempts = %d, want 3", len(calls))
 	}
@@ -70,7 +70,7 @@ func TestRequestIDIsPresentOnEveryAttempt(t *testing.T) {
 }
 
 func TestTraceparentNeedsBothGlobalsSet(t *testing.T) {
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -79,7 +79,7 @@ func TestTraceparentNeedsBothGlobalsSet(t *testing.T) {
 	if err := client.JSON(t.Context(), http.MethodGet, "/x", nil, nil); err != nil {
 		t.Fatalf("JSON() error = %v, want nil", err)
 	}
-	if got := cap.all()[0].header.Get("traceparent"); got != "" {
+	if got := capt.all()[0].header.Get("traceparent"); got != "" {
 		t.Errorf("traceparent = %q before any provider is set, want empty", got)
 	}
 
@@ -100,7 +100,7 @@ func TestTraceparentNeedsBothGlobalsSet(t *testing.T) {
 		t.Fatalf("JSON() error = %v, want nil", err)
 	}
 
-	got := cap.all()[1].header.Get("traceparent")
+	got := capt.all()[1].header.Get("traceparent")
 	if !strings.HasPrefix(got, "00-") {
 		t.Errorf("traceparent = %q, want a W3C traceparent once both globals are set", got)
 	}
@@ -110,7 +110,7 @@ func TestTraceparentNeedsBothGlobalsSet(t *testing.T) {
 }
 
 func TestARejectedCallProducesNoSpan(t *testing.T) {
-	srv, cap := serve(t, status)
+	srv, capt := serve(t, status)
 
 	exporter := tracetest.NewInMemoryExporter()
 	tp := sdktrace.NewTracerProvider(
@@ -127,8 +127,8 @@ func TestARejectedCallProducesNoSpan(t *testing.T) {
 	})
 
 	_ = client.JSON(t.Context(), http.MethodGet, "/status/500", nil, nil)
-	if cap.len() != 1 {
-		t.Fatalf("requests reaching the server = %d, want 1", cap.len())
+	if capt.len() != 1 {
+		t.Fatalf("requests reaching the server = %d, want 1", capt.len())
 	}
 	if got := len(exporter.GetSpans()); got != 1 {
 		t.Fatalf("spans after the first call = %d, want 1", got)
@@ -136,7 +136,7 @@ func TestARejectedCallProducesNoSpan(t *testing.T) {
 
 	_ = client.JSON(t.Context(), http.MethodGet, "/status/500", nil, nil)
 
-	if got := cap.len(); got != 1 {
+	if got := capt.len(); got != 1 {
 		t.Fatalf("requests reaching the server = %d, want it to stay 1", got)
 	}
 	if got := len(exporter.GetSpans()); got != 1 {
@@ -145,7 +145,7 @@ func TestARejectedCallProducesNoSpan(t *testing.T) {
 }
 
 func TestEachAttemptGetsItsOwnSpan(t *testing.T) {
-	srv, cap := serve(t, status)
+	srv, capt := serve(t, status)
 
 	exporter := tracetest.NewInMemoryExporter()
 	tp := sdktrace.NewTracerProvider(
@@ -159,7 +159,7 @@ func TestEachAttemptGetsItsOwnSpan(t *testing.T) {
 
 	_ = newClient(srv.URL).JSON(t.Context(), http.MethodGet, "/status/500", nil, nil)
 
-	if got := cap.len(); got != 3 {
+	if got := capt.len(); got != 3 {
 		t.Fatalf("attempts = %d, want 3", got)
 	}
 	if got := len(exporter.GetSpans()); got != 3 {

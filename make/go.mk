@@ -18,6 +18,7 @@ test-integration:	## run integration test against throwaway containers
 					go test -tags integration -count=1 -timeout 10m ./internal/app/
 
 lint:				## golangci-lint over everything
+					golangci-lint config verify
 					golangci-lint run ./...
 
 tidy:				## clean go mod

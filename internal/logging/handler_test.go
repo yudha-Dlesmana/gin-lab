@@ -2,7 +2,6 @@ package logging
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"testing"
 
@@ -34,7 +33,7 @@ func (c *capture) WithAttrs(attrs []slog.Attr) slog.Handler {
 func (c *capture) WithGroup(string) slog.Handler { return c }
 
 func newCapture() *capture {
-	return &capture{Handler: slog.NewTextHandler(io.Discard, nil)}
+	return &capture{Handler: slog.DiscardHandler}
 }
 
 func attrsOf(t *testing.T, c *capture) map[string]string {

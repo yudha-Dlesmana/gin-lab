@@ -128,7 +128,7 @@ func TestAnOversizeResponseIsRejectedRatherThanTruncated(t *testing.T) {
 }
 
 func TestQueryReachesThePeerAsAQuery(t *testing.T) {
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
@@ -141,7 +141,7 @@ func TestQueryReachesThePeerAsAQuery(t *testing.T) {
 		t.Fatalf("Do: %v", err)
 	}
 
-	got := cap.all()[0]
+	got := capt.all()[0]
 	if got.path != "/examples" {
 		t.Errorf("path = %q, want %q: the query leaked into the path", got.path, "/examples")
 	}
@@ -151,7 +151,7 @@ func TestQueryReachesThePeerAsAQuery(t *testing.T) {
 }
 
 func TestCallerHeadersReachThePeer(t *testing.T) {
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
@@ -167,7 +167,7 @@ func TestCallerHeadersReachThePeer(t *testing.T) {
 		t.Fatalf("Do: %v", err)
 	}
 
-	sent := cap.all()[0].header
+	sent := capt.all()[0].header
 	if got := sent.Get("Authorization"); got != "Bearer token" {
 		t.Errorf("Authorization = %q, want %q", got, "Bearer token")
 	}
@@ -177,7 +177,7 @@ func TestCallerHeadersReachThePeer(t *testing.T) {
 }
 
 func TestTheClientKeepsItsOwnContentNegotiation(t *testing.T) {
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
@@ -194,7 +194,7 @@ func TestTheClientKeepsItsOwnContentNegotiation(t *testing.T) {
 		t.Fatalf("Do: %v", err)
 	}
 
-	sent := cap.all()[0].header
+	sent := capt.all()[0].header
 	for _, h := range []string{"Accept", "Content-Type"} {
 		got := sent.Values(h)
 		if len(got) != 1 || got[0] != "application/json" {

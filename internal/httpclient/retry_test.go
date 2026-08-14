@@ -17,7 +17,7 @@ import (
 	"gin-boilerplate/internal/config"
 )
 
-func failing(until int32, code int) (func(http.ResponseWriter, *http.Request), *atomic.Int32) {
+func failing(until int32, code int) func(http.ResponseWriter, *http.Request) {
 	var n atomic.Int32
 
 	return func(w http.ResponseWriter, _ *http.Request) {
@@ -29,7 +29,7 @@ func failing(until int32, code int) (func(http.ResponseWriter, *http.Request), *
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"id":"abc"}`))
-	}, &n
+	}
 }
 
 func TestRetriesIdempotentMethodsUpToMaxAttempts(t *testing.T) {
@@ -39,13 +39,13 @@ func TestRetriesIdempotentMethodsUpToMaxAttempts(t *testing.T) {
 		http.MethodDelete, http.MethodOptions,
 	} {
 		t.Run(method, func(t *testing.T) {
-			srv, cap := serve(t, status)
+			srv, capt := serve(t, status)
 
 			err := newClient(srv.URL).JSON(t.Context(), method, "/status/500", nil, nil)
 			if err == nil {
 				t.Fatal("JSON() error = nil, want an error")
 			}
-			if got := cap.len(); got != 3 {
+			if got := capt.len(); got != 3 {
 				t.Errorf("attempts = %d, want 3", got)
 			}
 		})
@@ -55,13 +55,13 @@ func TestRetriesIdempotentMethodsUpToMaxAttempts(t *testing.T) {
 func TestDoesNotRetryNonIdempotentMethods(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodPatch} {
 		t.Run(method, func(t *testing.T) {
-			srv, cap := serve(t, status)
+			srv, capt := serve(t, status)
 
 			err := newClient(srv.URL).JSON(t.Context(), method, "/status/500", payload{ID: "abc"}, nil)
 			if err == nil {
 				t.Fatal("JSON() error = nil, want an error")
 			}
-			if got := cap.len(); got != 1 {
+			if got := capt.len(); got != 1 {
 				t.Errorf("attempts = %d, want 1", got)
 			}
 		})
@@ -69,15 +69,15 @@ func TestDoesNotRetryNonIdempotentMethods(t *testing.T) {
 }
 
 func TestRetriesStopAtTheFirstSuccess(t *testing.T) {
-	h, _ := failing(1, http.StatusInternalServerError)
-	srv, cap := serve(t, h)
+	h := failing(1, http.StatusInternalServerError)
+	srv, capt := serve(t, h)
 
 	var got payload
 	if err := newClient(srv.URL).JSON(t.Context(), http.MethodGet, "/x", nil, &got); err != nil {
 		t.Fatalf("JSON() error = %v, want nil", err)
 	}
-	if cap.len() != 2 {
-		t.Errorf("attempts = %d, want 2", cap.len())
+	if capt.len() != 2 {
+		t.Errorf("attempts = %d, want 2", capt.len())
 	}
 	if got.ID != "abc" {
 		t.Errorf("decoded = %+v, want the second attempt's body", got)
@@ -101,14 +101,14 @@ func TestRetriesOnlyTheStatusesThatCanChange(t *testing.T) {
 
 	for code, want := range tests {
 		t.Run(http.StatusText(code), func(t *testing.T) {
-			srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+			srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(code)
 				_, _ = w.Write([]byte(failBody))
 			})
 
 			_ = newClient(srv.URL).JSON(t.Context(), http.MethodGet, "/x", nil, nil)
 
-			if got := cap.len(); got != want {
+			if got := capt.len(); got != want {
 				t.Errorf("attempts = %d, want %d", got, want)
 			}
 		})
@@ -116,15 +116,15 @@ func TestRetriesOnlyTheStatusesThatCanChange(t *testing.T) {
 }
 
 func TestRequestBodyIsReplayedOnEveryAttempt(t *testing.T) {
-	h, _ := failing(2, http.StatusInternalServerError)
-	srv, cap := serve(t, h)
+	h := failing(2, http.StatusInternalServerError)
+	srv, capt := serve(t, h)
 
 	in := payload{ID: "abc", Username: "yudha"}
 	if err := newClient(srv.URL).JSON(t.Context(), http.MethodPut, "/users/abc", in, nil); err != nil {
 		t.Fatalf("JSON() error = %v, want nil", err)
 	}
 
-	calls := cap.all()
+	calls := capt.all()
 	if len(calls) != 3 {
 		t.Fatalf("attempts = %d, want 3", len(calls))
 	}
@@ -138,7 +138,7 @@ func TestRequestBodyIsReplayedOnEveryAttempt(t *testing.T) {
 
 func TestHonoursRetryAfterInSeconds(t *testing.T) {
 	var n atomic.Int32
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		if n.Add(1) == 1 {
 			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -154,8 +154,8 @@ func TestHonoursRetryAfterInSeconds(t *testing.T) {
 	}
 	elapsed := time.Since(start)
 
-	if cap.len() != 2 {
-		t.Fatalf("attempts = %d, want 2", cap.len())
+	if capt.len() != 2 {
+		t.Fatalf("attempts = %d, want 2", capt.len())
 	}
 
 	if elapsed < time.Second {
@@ -168,7 +168,7 @@ func TestHonoursRetryAfterInSeconds(t *testing.T) {
 
 func TestHonoursRetryAfterAsAnHTTPDate(t *testing.T) {
 	var n atomic.Int32
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		if n.Add(1) == 1 {
 			w.Header().Set("Retry-After", time.Now().Add(2*time.Second).UTC().Format(http.TimeFormat))
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -184,8 +184,8 @@ func TestHonoursRetryAfterAsAnHTTPDate(t *testing.T) {
 	}
 	elapsed := time.Since(start)
 
-	if cap.len() != 2 {
-		t.Fatalf("attempts = %d, want 2", cap.len())
+	if capt.len() != 2 {
+		t.Fatalf("attempts = %d, want 2", capt.len())
 	}
 
 	if elapsed < time.Second {
@@ -200,7 +200,7 @@ func TestIgnoresUnusableRetryAfter(t *testing.T) {
 	for _, header := range []string{"garbage", "-1", ""} {
 		t.Run("header="+header, func(t *testing.T) {
 			var n atomic.Int32
-			srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+			srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 				if n.Add(1) == 1 {
 					if header != "" {
 						w.Header().Set("Retry-After", header)
@@ -217,8 +217,8 @@ func TestIgnoresUnusableRetryAfter(t *testing.T) {
 				t.Fatalf("JSON() error = %v, want nil", err)
 			}
 
-			if cap.len() != 2 {
-				t.Fatalf("attempts = %d, want 2", cap.len())
+			if capt.len() != 2 {
+				t.Fatalf("attempts = %d, want 2", capt.len())
 			}
 			if elapsed := time.Since(start); elapsed > time.Second {
 				t.Errorf("elapsed = %v, want the backoff, not a parsed nonsense value", elapsed)
@@ -228,14 +228,14 @@ func TestIgnoresUnusableRetryAfter(t *testing.T) {
 }
 
 func TestBackoffGrowsBetweenAttempts(t *testing.T) {
-	srv, cap := serve(t, status)
+	srv, capt := serve(t, status)
 
 	client := newClient(srv.URL, func(c *config.OutboundConfig) {
 		c.RetryBaseDelay = 40 * time.Millisecond
 	})
 	_ = client.JSON(t.Context(), http.MethodGet, "/status/500", nil, nil)
 
-	calls := cap.all()
+	calls := capt.all()
 	if len(calls) != 3 {
 		t.Fatalf("attempts = %d, want 3", len(calls))
 	}
@@ -275,7 +275,7 @@ func TestBackoffIsJitteredWithinItsWindow(t *testing.T) {
 
 func TestSlowAttemptDoesNotEatTheNextOne(t *testing.T) {
 	var n atomic.Int32
-	srv, cap := serve(t, func(w http.ResponseWriter, r *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if n.Add(1) == 1 {
 			select {
 			case <-time.After(2 * time.Second):
@@ -296,8 +296,8 @@ func TestSlowAttemptDoesNotEatTheNextOne(t *testing.T) {
 	if err := client.JSON(t.Context(), http.MethodGet, "/x", nil, &got); err != nil {
 		t.Fatalf("JSON() error = %v, want nil — the second attempt had its own budget", err)
 	}
-	if cap.len() != 2 {
-		t.Errorf("attempts = %d, want 2", cap.len())
+	if capt.len() != 2 {
+		t.Errorf("attempts = %d, want 2", capt.len())
 	}
 	if got.ID != "abc" {
 		t.Errorf("decoded = %+v, want the second attempt's body", got)
@@ -305,7 +305,7 @@ func TestSlowAttemptDoesNotEatTheNextOne(t *testing.T) {
 }
 
 func TestCallerContextBoundsTheWholeCall(t *testing.T) {
-	srv, cap := serve(t, func(w http.ResponseWriter, r *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-time.After(2 * time.Second):
 		case <-r.Context().Done():
@@ -329,13 +329,13 @@ func TestCallerContextBoundsTheWholeCall(t *testing.T) {
 	if elapsed > time.Second {
 		t.Errorf("elapsed = %v, want the call to stop at the caller's deadline", elapsed)
 	}
-	if got := cap.len(); got > 1 {
+	if got := capt.len(); got > 1 {
 		t.Errorf("attempts = %d, want the retries abandoned once the caller gave up", got)
 	}
 }
 
 func TestCancelledContextIsNotRetried(t *testing.T) {
-	srv, cap := serve(t, status)
+	srv, capt := serve(t, status)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -343,7 +343,7 @@ func TestCancelledContextIsNotRetried(t *testing.T) {
 	if err := newClient(srv.URL).JSON(ctx, http.MethodGet, "/status/500", nil, nil); err == nil {
 		t.Fatal("JSON() error = nil, want the cancellation")
 	}
-	if got := cap.len(); got != 0 {
+	if got := capt.len(); got != 0 {
 		t.Errorf("attempts = %d, want 0", got)
 	}
 }
@@ -400,11 +400,11 @@ func TestLargeResponseBodySurvivesTheRetryLoop(t *testing.T) {
 }
 
 func TestTheLastFailedAttemptKeepsItsBody(t *testing.T) {
-	srv, cap := serve(t, status)
+	srv, capt := serve(t, status)
 
 	err := newClient(srv.URL).JSON(t.Context(), http.MethodGet, "/status/500", nil, nil)
-	if cap.len() != 3 {
-		t.Fatalf("attempts = %d, want 3", cap.len())
+	if capt.len() != 3 {
+		t.Fatalf("attempts = %d, want 3", capt.len())
 	}
 
 	var respErr *ResponseError
@@ -483,7 +483,7 @@ func TestSuccessfulResponsesDoNotLeakConnections(t *testing.T) {
 }
 
 func TestMaxAttemptsOneDisablesRetry(t *testing.T) {
-	srv, cap := serve(t, status)
+	srv, capt := serve(t, status)
 
 	client := newClient(srv.URL, func(c *config.OutboundConfig) { c.MaxAttempts = 1 })
 	err := client.JSON(t.Context(), http.MethodGet, "/status/500", nil, nil)
@@ -491,7 +491,7 @@ func TestMaxAttemptsOneDisablesRetry(t *testing.T) {
 	if !apperror.IsCode(err, apperror.CodeUnavailable) {
 		t.Errorf("error = %v, want %s", err, apperror.CodeUnavailable)
 	}
-	if got := cap.len(); got != 1 {
+	if got := capt.len(); got != 1 {
 		t.Errorf("attempts = %d, want 1", got)
 	}
 }

@@ -119,10 +119,10 @@ func TestNewTranslatesMessage(t *testing.T) {
 }
 
 func TestDurationRulesCompare(t *testing.T) {
-	type min struct {
+	type atLeast struct {
 		D time.Duration `json:"timeout" validate:"gtedur=1s"`
 	}
-	type max struct {
+	type atMost struct {
 		D time.Duration `json:"timeout" validate:"ltedur=1s"`
 	}
 
@@ -131,12 +131,12 @@ func TestDurationRulesCompare(t *testing.T) {
 		input any
 		valid bool
 	}{
-		{"gtedur accepts a larger value", min{D: 2 * time.Second}, true},
-		{"gtedur accepts the boundary", min{D: time.Second}, true},
-		{"gtedur rejects a smaller value", min{D: 500 * time.Millisecond}, false},
-		{"ltedur accepts a smaller value", max{D: 500 * time.Millisecond}, true},
-		{"ltedur accepts the boundary", max{D: time.Second}, true},
-		{"ltedur rejects a larger value", max{D: 2 * time.Second}, false},
+		{"gtedur accepts a larger value", atLeast{D: 2 * time.Second}, true},
+		{"gtedur accepts the boundary", atLeast{D: time.Second}, true},
+		{"gtedur rejects a smaller value", atLeast{D: 500 * time.Millisecond}, false},
+		{"ltedur accepts a smaller value", atMost{D: 500 * time.Millisecond}, true},
+		{"ltedur accepts the boundary", atMost{D: time.Second}, true},
+		{"ltedur rejects a larger value", atMost{D: 2 * time.Second}, false},
 	}
 
 	v, _, err := New("json")

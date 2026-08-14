@@ -93,14 +93,14 @@ func readAll(r *http.Request) string {
 func serve(t *testing.T, h func(w http.ResponseWriter, r *http.Request)) (*httptest.Server, *capture) {
 	t.Helper()
 
-	cap := new(capture)
+	capt := new(capture)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cap.record(r)
+		capt.record(r)
 		h(w, r)
 	}))
 	t.Cleanup(srv.Close)
 
-	return srv, cap
+	return srv, capt
 }
 
 func status(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +134,7 @@ func TestJSONDecodesASuccessfulResponse(t *testing.T) {
 }
 
 func TestJSONEncodesTheRequestBody(t *testing.T) {
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{}`))
 	})
@@ -144,7 +144,7 @@ func TestJSONEncodesTheRequestBody(t *testing.T) {
 		t.Fatalf("JSON() error = %v, want nil", err)
 	}
 
-	calls := cap.all()
+	calls := capt.all()
 	if len(calls) != 1 {
 		t.Fatalf("calls = %d, want 1", len(calls))
 	}
@@ -157,7 +157,7 @@ func TestJSONEncodesTheRequestBody(t *testing.T) {
 }
 
 func TestJSONWithNilInputSendsNoBody(t *testing.T) {
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -165,7 +165,7 @@ func TestJSONWithNilInputSendsNoBody(t *testing.T) {
 		t.Fatalf("JSON() error = %v, want nil", err)
 	}
 
-	calls := cap.all()
+	calls := capt.all()
 	if len(calls) != 1 {
 		t.Fatalf("calls = %d, want 1", len(calls))
 	}
@@ -203,7 +203,7 @@ func TestJSONAcceptsANoContentResponse(t *testing.T) {
 }
 
 func TestJSONJoinsThePathOntoTheBaseURL(t *testing.T) {
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -220,12 +220,12 @@ func TestJSONJoinsThePathOntoTheBaseURL(t *testing.T) {
 
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			before := cap.len()
+			before := capt.len()
 			if err := newClient(tt.base).JSON(t.Context(), http.MethodGet, tt.path, nil, nil); err != nil {
 				t.Fatalf("JSON() error = %v, want nil", err)
 			}
 
-			calls := cap.all()
+			calls := capt.all()
 			if len(calls) != before+1 {
 				t.Fatalf("calls = %d, want %d", len(calls), before+1)
 			}

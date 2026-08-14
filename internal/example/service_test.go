@@ -466,7 +466,7 @@ func silenceLogs(t *testing.T) {
 	t.Helper()
 
 	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	slog.SetDefault(slog.New(slog.DiscardHandler))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 }
 

@@ -16,7 +16,7 @@ func oneAttempt(c *config.OutboundConfig) {
 }
 
 func TestOpenBreakerStopsTouchingTheNetwork(t *testing.T) {
-	srv, cap := serve(t, status)
+	srv, capt := serve(t, status)
 
 	client := newClient(srv.URL, oneAttempt, func(c *config.OutboundConfig) {
 		c.BreakerFailures = 2
@@ -27,7 +27,7 @@ func TestOpenBreakerStopsTouchingTheNetwork(t *testing.T) {
 			t.Fatal("JSON() error = nil, want an error")
 		}
 	}
-	if got := cap.len(); got != 2 {
+	if got := capt.len(); got != 2 {
 		t.Fatalf("attempts before the trip = %d, want 2", got)
 	}
 
@@ -38,7 +38,7 @@ func TestOpenBreakerStopsTouchingTheNetwork(t *testing.T) {
 	if !apperror.IsCode(err, apperror.CodeUnavailable) {
 		t.Errorf("error = %v, want %s", err, apperror.CodeUnavailable)
 	}
-	if got := cap.len(); got != 2 {
+	if got := capt.len(); got != 2 {
 		t.Errorf("attempts after the trip = %d, want it to stay 2", got)
 	}
 }
@@ -46,7 +46,7 @@ func TestOpenBreakerStopsTouchingTheNetwork(t *testing.T) {
 func TestFailureStatusesCountTowardsTheTrip(t *testing.T) {
 	for _, code := range []int{500, 502, 503, 504, 429, 408} {
 		t.Run(http.StatusText(code), func(t *testing.T) {
-			srv, cap := serve(t, status)
+			srv, capt := serve(t, status)
 
 			client := newClient(srv.URL, oneAttempt, func(c *config.OutboundConfig) {
 				c.BreakerFailures = 2
@@ -56,7 +56,7 @@ func TestFailureStatusesCountTowardsTheTrip(t *testing.T) {
 				_ = client.JSON(t.Context(), http.MethodGet, "/status/"+strconv.Itoa(code), nil, nil)
 			}
 
-			if got := cap.len(); got != 2 {
+			if got := capt.len(); got != 2 {
 				t.Errorf("requests reaching the server = %d, want 2 before the breaker opened", got)
 			}
 		})
@@ -66,7 +66,7 @@ func TestFailureStatusesCountTowardsTheTrip(t *testing.T) {
 func TestClientErrorsDoNotOpenTheBreaker(t *testing.T) {
 	for _, code := range []int{400, 401, 403, 404, 409, 422} {
 		t.Run(http.StatusText(code), func(t *testing.T) {
-			srv, cap := serve(t, status)
+			srv, capt := serve(t, status)
 
 			client := newClient(srv.URL, oneAttempt, func(c *config.OutboundConfig) {
 				c.BreakerFailures = 2
@@ -76,7 +76,7 @@ func TestClientErrorsDoNotOpenTheBreaker(t *testing.T) {
 				_ = client.JSON(t.Context(), http.MethodGet, "/status/"+strconv.Itoa(code), nil, nil)
 			}
 
-			if got := cap.len(); got != 5 {
+			if got := capt.len(); got != 5 {
 				t.Errorf("requests reaching the server = %d, want all 5", got)
 			}
 		})
@@ -87,7 +87,7 @@ func TestSuccessResetsTheFailureCount(t *testing.T) {
 	var fail atomic.Bool
 	fail.Store(true)
 
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		if fail.Load() {
 			w.WriteHeader(http.StatusInternalServerError)
 
@@ -114,7 +114,7 @@ func TestSuccessResetsTheFailureCount(t *testing.T) {
 		_ = client.JSON(t.Context(), http.MethodGet, "/x", nil, nil)
 	}
 
-	if got := cap.len(); got != 5 {
+	if got := capt.len(); got != 5 {
 		t.Errorf("requests reaching the server = %d, want 5 — the breaker tripped on a non-consecutive run", got)
 	}
 }
@@ -123,7 +123,7 @@ func TestBreakerRecoversAfterTheResetTimeout(t *testing.T) {
 	var fail atomic.Bool
 	fail.Store(true)
 
-	srv, cap := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 		if fail.Load() {
 			w.WriteHeader(http.StatusInternalServerError)
 
@@ -143,7 +143,7 @@ func TestBreakerRecoversAfterTheResetTimeout(t *testing.T) {
 	if err := client.JSON(t.Context(), http.MethodGet, "/x", nil, nil); !apperror.IsCode(err, apperror.CodeUnavailable) {
 		t.Fatalf("error = %v, want the breaker open", err)
 	}
-	blocked := cap.len()
+	blocked := capt.len()
 
 	fail.Store(false)
 	time.Sleep(250 * time.Millisecond)
@@ -151,7 +151,7 @@ func TestBreakerRecoversAfterTheResetTimeout(t *testing.T) {
 	if err := client.JSON(t.Context(), http.MethodGet, "/x", nil, nil); err != nil {
 		t.Fatalf("JSON() after the reset = %v, want nil", err)
 	}
-	if cap.len() != blocked+1 {
+	if capt.len() != blocked+1 {
 		t.Fatalf("the half-open probe did not reach the server")
 	}
 
@@ -188,7 +188,7 @@ func TestBreakersAreIsolatedPerDownstream(t *testing.T) {
 }
 
 func TestRetriesGiveUpImmediatelyOnAnOpenBreaker(t *testing.T) {
-	srv, cap := serve(t, status)
+	srv, capt := serve(t, status)
 
 	client := newClient(srv.URL, func(c *config.OutboundConfig) {
 		c.MaxAttempts = 5
@@ -203,7 +203,7 @@ func TestRetriesGiveUpImmediatelyOnAnOpenBreaker(t *testing.T) {
 	if !apperror.IsCode(err, apperror.CodeUnavailable) {
 		t.Errorf("error = %v, want %s", err, apperror.CodeUnavailable)
 	}
-	if got := cap.len(); got != 1 {
+	if got := capt.len(); got != 1 {
 		t.Errorf("requests reaching the server = %d, want 1", got)
 	}
 

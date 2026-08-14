@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -32,7 +31,7 @@ func (c *capture) Handle(_ context.Context, r slog.Record) error {
 func useCapture(t *testing.T) *capture {
 	t.Helper()
 
-	h := &capture{Handler: slog.NewTextHandler(io.Discard, nil)}
+	h := &capture{Handler: slog.DiscardHandler}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(logging.New(h)))
 	t.Cleanup(func() { slog.SetDefault(prev) })

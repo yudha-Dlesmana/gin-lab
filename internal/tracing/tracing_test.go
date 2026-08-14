@@ -69,7 +69,7 @@ func silenceLogs(t *testing.T) {
 	t.Helper()
 
 	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	slog.SetDefault(slog.New(slog.DiscardHandler))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 }
 
@@ -334,7 +334,7 @@ func TestPropagatorContinuesAnIncomingTrace(t *testing.T) {
 }
 
 func TestSDKErrorsGoThroughSlog(t *testing.T) {
-	logs := &capture{Handler: slog.NewTextHandler(io.Discard, nil)}
+	logs := &capture{Handler: slog.DiscardHandler}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(logs))
 	t.Cleanup(func() { slog.SetDefault(prev) })
