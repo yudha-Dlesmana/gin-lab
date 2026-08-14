@@ -34,7 +34,10 @@ func Setup(ctx context.Context, cfg config.TracingConfig, app config.AppConfig) 
 		return nil, fmt.Errorf("resource: %w", err)
 	}
 
-	exp, err := otlptracehttp.New(ctx, otlptracehttp.WithEndpointURL(cfg.Endpoint))
+	exp, err := otlptracehttp.New(ctx,
+		otlptracehttp.WithEndpointURL(cfg.Endpoint),
+		otlptracehttp.WithURLPath("/v1/traces"),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("otlp exporter: %w", err)
 	}
