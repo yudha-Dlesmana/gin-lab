@@ -13,6 +13,18 @@ permissions:
   contents: read
 
 jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: 
+          go-version-file: go.mod
+      - name: Test against throwaway containers
+        run: |
+          make test-integration
+
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 20
