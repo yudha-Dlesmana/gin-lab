@@ -11,14 +11,18 @@ import (
 	"gin-boilerplate/internal/httpclient"
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/profiling"
+	"time"
+
+	"github.com/go-redis/redis_rate/v10"
 )
 
 type modules struct {
-	admin   []router.Registrar
-	api     []router.Registrar
-	health  *health.Service
-	metrics *metrics.Metrics
-	auth    middleware.Verifier
+	admin     []router.Registrar
+	api       []router.Registrar
+	health    *health.Service
+	metrics   *metrics.Metrics
+	auth      middleware.Verifier
+	ratelimit *middleware.RateLimitOptions
 }
 
 func (a *App) buildModules(c *connections, cfg config.Config) (modules, error) {
@@ -37,6 +41,18 @@ func (a *App) buildModules(c *connections, cfg config.Config) (modules, error) {
 		a.closers = append(a.closers, v.Close)
 		checkers = append(checkers, v)
 		verifier = v
+	}
+	var limiter *middleware.RateLimitOptions
+	if cfg.RateLimit.Enabled {
+		limiter = &middleware.RateLimitOptions{
+			Limiter: redis_rate.NewLimiter(c.redis),
+			Limit: redis_rate.Limit{
+				Rate:   cfg.RateLimit.RPS,
+				Burst:  cfg.RateLimit.Burst,
+				Period: time.Second,
+			},
+			Key: middleware.SubjectOrIP(cfg.App.Name),
+		}
 	}
 
 	healthSvc := health.NewService(checkers...)
@@ -62,8 +78,9 @@ func (a *App) buildModules(c *connections, cfg config.Config) (modules, error) {
 		api: []router.Registrar{
 			example.NewHandler(exampleSvc),
 		},
-		health:  healthSvc,
-		metrics: metricSvc,
-		auth:    verifier,
+		health:    healthSvc,
+		metrics:   metricSvc,
+		auth:      verifier,
+		ratelimit: limiter,
 	}, nil
 }

@@ -21,11 +21,12 @@ const apiBasePath = "/api/v1"
 const maxMultipartMemory = 1 << 20
 
 type Options struct {
-	Config  config.AppConfig
-	API     []Registrar
-	Metrics *metrics.Metrics
-	Auth    middleware.Verifier
-	Tracing bool
+	Config    config.AppConfig
+	API       []Registrar
+	Metrics   *metrics.Metrics
+	Auth      middleware.Verifier
+	RateLimit *middleware.RateLimitOptions
+	Tracing   bool
 }
 
 func New(opts Options, handlerTimeout time.Duration, maxBodyBytes int64) http.Handler {
@@ -59,6 +60,9 @@ func newEngine(opts Options) *gin.Engine {
 
 			return p == "/" || strings.HasPrefix(p, "/swagger")
 		}))
+	}
+	if opts.RateLimit != nil {
+		mw = append(mw, middleware.RateLimit(*opts.RateLimit))
 	}
 
 	engine.Use(mw...)

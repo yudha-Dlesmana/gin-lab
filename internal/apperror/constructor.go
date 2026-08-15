@@ -31,6 +31,10 @@ func Forbidden(msg string) *Error {
 	return New(CodeForbidden, msg)
 }
 
+func RateLimited(msg string) *Error {
+	return New(CodeRateLimited, msg)
+}
+
 func Validation(msg string) *Error {
 	return New(CodeValidation, msg)
 }

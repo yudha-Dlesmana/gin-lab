@@ -59,11 +59,12 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	a.drainDelay = cfg.Shutdown.DrainDelay
 
 	handler := router.New(router.Options{
-		Config:  cfg.App,
-		API:     mod.api,
-		Metrics: mod.metrics,
-		Auth:    mod.auth,
-		Tracing: cfg.Tracing.Enabled,
+		Config:    cfg.App,
+		API:       mod.api,
+		Metrics:   mod.metrics,
+		Auth:      mod.auth,
+		RateLimit: mod.ratelimit,
+		Tracing:   cfg.Tracing.Enabled,
 	}, cfg.Http.HandlerTimeout, cfg.Http.MaxBodyBytes)
 
 	adminHandler := router.NewAdmin(mod.admin)
