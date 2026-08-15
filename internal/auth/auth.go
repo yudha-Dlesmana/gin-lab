@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/config"
 	"log/slog"
 	"time"
@@ -20,8 +21,7 @@ const (
 )
 
 var (
-	ErrUnavailable = errors.New("jwks unavailable")
-	ErrNoSubject   = errors.New("token has no subject")
+	ErrNoSubject = errors.New("token has no subject")
 )
 
 type Verifier struct {
@@ -39,7 +39,7 @@ func New(cfg config.AuthConfig) (*Verifier, error) {
 		RateLimitWaitMax: rotationWait,
 		RefreshErrorHandlerFunc: func(u string) func(context.Context, error) {
 			return func(ctx context.Context, err error) {
-				slog.WarnContext(ctx, "jwks refresg failed",
+				slog.WarnContext(ctx, "jwks refresh failed",
 					slog.String("url", u),
 					slog.String("error", err.Error()))
 			}
@@ -66,7 +66,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (string, error) {
 	token, err := v.parser.Parse(raw, v.keys.KeyfuncCtx(ctx))
 	if err != nil {
 		if v.Ping(ctx) != nil {
-			return "", ErrUnavailable
+			return "", apperror.Unavailable("identity provider unavailable", err)
 		}
 		return "", err
 	}

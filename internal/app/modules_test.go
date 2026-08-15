@@ -10,7 +10,10 @@ func adminPrefixes(t *testing.T) []string {
 	t.Helper()
 
 	a := &App{}
-	mod := a.buildModules(&connections{}, config.Config{})
+	mod, err := a.buildModules(&connections{}, config.Config{})
+	if err != nil {
+		t.Fatalf("buildModules: %v", err)
+	}
 
 	prefixes := make([]string, 0, len(mod.admin))
 	for _, m := range mod.admin {

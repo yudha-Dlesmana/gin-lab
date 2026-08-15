@@ -24,6 +24,7 @@ type Options struct {
 	Config  config.AppConfig
 	API     []Registrar
 	Metrics *metrics.Metrics
+	Auth    middleware.Verifier
 	Tracing bool
 }
 
@@ -52,6 +53,13 @@ func newEngine(opts Options) *gin.Engine {
 		mw = append(mw, opts.Metrics.Middleware())
 	}
 	mw = append(mw, middleware.Recovery())
+	if opts.Auth != nil {
+		mw = append(mw, middleware.Auth(opts.Auth, func(c *gin.Context) bool {
+			p := c.Request.URL.Path
+
+			return p == "/" || strings.HasPrefix(p, "/swagger")
+		}))
+	}
 
 	engine.Use(mw...)
 

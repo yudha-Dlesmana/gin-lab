@@ -1,9 +1,12 @@
 package app
 
 import (
+	"fmt"
+	"gin-boilerplate/internal/auth"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/example"
 	"gin-boilerplate/internal/health"
+	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/router"
 	"gin-boilerplate/internal/httpclient"
 	"gin-boilerplate/internal/metrics"
@@ -15,14 +18,28 @@ type modules struct {
 	api     []router.Registrar
 	health  *health.Service
 	metrics *metrics.Metrics
+	auth    middleware.Verifier
 }
 
-func (a *App) buildModules(c *connections, cfg config.Config) modules {
-	healthSvc := health.NewService(
+func (a *App) buildModules(c *connections, cfg config.Config) (modules, error) {
+	checkers := []health.Checker{
 		health.NewPostgresChecker(c.sql),
 		health.NewRedisChecker(c.redis),
 		health.NewMinioChecker(c.minio, cfg.Minio.Bucket),
-	)
+	}
+
+	var verifier middleware.Verifier
+	if cfg.Auth.Enabled {
+		v, err := auth.New(cfg.Auth)
+		if err != nil {
+			return modules{}, fmt.Errorf("setup auth: %w", err)
+		}
+		a.closers = append(a.closers, v.Close)
+		checkers = append(checkers, v)
+		verifier = v
+	}
+
+	healthSvc := health.NewService(checkers...)
 	metricSvc := metrics.New()
 	profiling.Apply(cfg.Profiling)
 
@@ -47,5 +64,6 @@ func (a *App) buildModules(c *connections, cfg config.Config) modules {
 		},
 		health:  healthSvc,
 		metrics: metricSvc,
-	}
+		auth:    verifier,
+	}, nil
 }
