@@ -50,7 +50,7 @@ jobs:
       - name: Install swag and kubeconform
         run: |
           go install github.com/swaggo/swag/cmd/swag@v1.16.4
-          go install github.com/yannh/kubeconform/kubeconform@v0.8.0
+          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Check the docs match the annotations

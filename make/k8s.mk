@@ -1,11 +1,13 @@
 .PHONY: manifests
 
 KUBERNETES_VERSION := 1.36.1
+KUBECONFORM_CACHE := $(HOME)/.cache/kubeconform
 
 manifests:	## Validate deploy/ against the Kubernetes schemas
+			@mkdir -p $(KUBECONFORM_CACHE)
 			kubeconform \
 				-strict \
 				-summary \
-				-kubernetes-version $() \
-				-cache $(HOME)/.cache/kubeconform \
+				-kubernetes-version $(KUBERNETES_VERSION) \
+				-cache $(KUBECONFORM_CACHE) \
 				deploy/
