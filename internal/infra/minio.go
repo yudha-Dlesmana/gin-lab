@@ -31,9 +31,18 @@ func NewMinio(ctx context.Context, c config.MinioConfig) (*minio.Client, error) 
 			ctx,
 			c.Bucket,
 			minio.MakeBucketOptions{},
-		); err != nil {
+		); !bucketAlreadyThere(err) && err != nil {
 			return nil, err
 		}
 	}
 	return client, nil
+}
+
+func bucketAlreadyThere(err error) bool {
+	switch minio.ToErrorResponse(err).Code {
+	case minio.BucketAlreadyOwnedByYou, minio.BucketAlreadyExists:
+		return true
+	default:
+		return false
+	}
 }
