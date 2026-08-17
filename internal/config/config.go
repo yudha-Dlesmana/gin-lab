@@ -105,10 +105,14 @@ type PostgresConfig struct {
 	ConnectionMaxLifeTime time.Duration `mapstructure:"POSTGRES_CONNECTION_MAX_LIFETIME" validate:"gtedur=1s"`
 }
 type RedisConfig struct {
-	Host     string `mapstructure:"REDIS_HOST" validate:"required"`
-	Port     string `mapstructure:"REDIS_PORT" validate:"required,numeric"`
-	Password Secret `mapstructure:"REDIS_PASSWORD"`
-	Db       int    `mapstructure:"REDIS_DB" validate:"gte=0,lte=15"`
+	Host         string        `mapstructure:"REDIS_HOST" validate:"required"`
+	Port         string        `mapstructure:"REDIS_PORT" validate:"required,numeric"`
+	Password     Secret        `mapstructure:"REDIS_PASSWORD"`
+	Db           int           `mapstructure:"REDIS_DB" validate:"gte=0,lte=15"`
+	DialTimeout  time.Duration `mapstructure:"REDIS_DIAL_TIMEOUT" validate:"required,gtedur=10ms"`
+	ReadTimeout  time.Duration `mapstructure:"REDIS_READ_TIMEOUT" validate:"required,gtedur=10ms"`
+	WriteTimeout time.Duration `mapstructure:"REDIS_WRITE_TIMEOUT" validate:"required,gtedur=10ms"`
+	PoolSize     int           `mapstructure:"REDIS_POOL_SIZE" validate:"required,gte=1"`
 }
 type MinioConfig struct {
 	Endpoint  string `mapstructure:"MINIO_ENDPOINT" validate:"required"`
@@ -230,6 +234,10 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("REDIS_HOST", "localhost")
 	vi.SetDefault("REDIS_PORT", "6379")
 	vi.SetDefault("REDIS_DB", "0")
+	vi.SetDefault("REDIS_DIAL_TIMEOUT", "2s")
+	vi.SetDefault("REDIS_READ_TIMEOUT", "200ms")
+	vi.SetDefault("REDIS_WRITE_TIMEOUT", "200ms")
+	vi.SetDefault("REDIS_POOL_SIZE", 20)
 
 	vi.SetDefault("MINIO_ENDPOINT", "localhost:9000")
 	vi.SetDefault("MINIO_BUCKET", "boilerplate")
@@ -302,10 +310,14 @@ func Load(version string) (Config, error) {
 			ConnectionMaxLifeTime: vi.GetDuration("POSTGRES_CONNECTION_MAX_LIFETIME"),
 		},
 		Redis: RedisConfig{
-			Host:     vi.GetString("REDIS_HOST"),
-			Port:     vi.GetString("REDIS_PORT"),
-			Password: Secret(vi.GetString("REDIS_PASSWORD")),
-			Db:       vi.GetInt("REDIS_DB"),
+			Host:         vi.GetString("REDIS_HOST"),
+			Port:         vi.GetString("REDIS_PORT"),
+			Password:     Secret(vi.GetString("REDIS_PASSWORD")),
+			Db:           vi.GetInt("REDIS_DB"),
+			DialTimeout:  vi.GetDuration("REDIS_DIAL_TIMEOUT"),
+			ReadTimeout:  vi.GetDuration("REDIS_READ_TIMEOUT"),
+			WriteTimeout: vi.GetDuration("REDIS_WRITE_TIMEOUT"),
+			PoolSize:     vi.GetInt("REDIS_POOL_SIZE"),
 		},
 		Minio: MinioConfig{
 			Endpoint:  vi.GetString("MINIO_ENDPOINT"),

@@ -15,9 +15,13 @@ var redisTracingOptions = []redisotel.TracingOption{
 
 func NewRedis(ctx context.Context, c config.RedisConfig) (*redis.Client, error) {
 	client := redis.NewClient(&redis.Options{
-		Addr:     c.Addr(),
-		Password: c.Password.Reveal(),
-		DB:       c.Db,
+		Addr:         c.Addr(),
+		Password:     c.Password.Reveal(),
+		DB:           c.Db,
+		DialTimeout:  c.DialTimeout,
+		ReadTimeout:  c.ReadTimeout,
+		WriteTimeout: c.WriteTimeout,
+		PoolSize:     c.PoolSize,
 	})
 
 	if err := client.Ping(ctx).Err(); err != nil {

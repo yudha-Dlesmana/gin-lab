@@ -36,7 +36,7 @@ definitions:
 host: localhost:4000
 info:
   contact: {}
-  description: '...'
+  description: Boilerplate
   title: Gin Boilerplate API
   version: "0.1"
 paths:

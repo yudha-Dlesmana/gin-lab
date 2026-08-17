@@ -25,7 +25,7 @@ var version = "dev"
 
 // @title						Gin Boilerplate API
 // @version						0.1
-// @description					...
+// @description					Starting point for a new service.
 // @host						localhost:4000
 // @BasePath					/
 // @securityDefinitions.apikey	BearerAuth
@@ -56,7 +56,7 @@ func run() error {
 
 	err = setupLogger(cfg.App)
 	if err != nil {
-		return fmt.Errorf("...: %w", err)
+		return fmt.Errorf("setup logger: %w", err)
 	}
 
 	startupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -107,7 +107,7 @@ func runMigrate() error {
 
 	err = setupLogger(cfg.App)
 	if err != nil {
-		return fmt.Errorf("...: %w", err)
+		return fmt.Errorf("setup logger: %w", err)
 	}
 
 	src, err := iofs.New(migrations.FS, ".")
