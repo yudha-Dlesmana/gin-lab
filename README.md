@@ -1,324 +1,366 @@
-# gin-boilerplate
+# Gin Boilerplate
 
-A Go service skeleton that is finished when you can clone it, delete `internal/example`,
-write one business module, and deploy the result to Kubernetes without writing any
-infrastructure yourself.
+Titik awal untuk service HTTP baru di Go. Selesai artinya: clone repo ini, hapus
+`internal/example`, tulis satu modul bisnis, lalu deploy ke Kubernetes **tanpa perlu menulis
+infrastruktur sendiri**.
 
-Everything below already exists. Nothing here is aspirational.
+Semua yang ada di bawah ini sudah jalan dan diuji. `internal/example` adalah contoh yang
+memang untuk dihapus — dia ada supaya konvensinya terbaca, bukan karena dibutuhkan.
 
-## Requirements
+---
 
-- Go 1.26.6 (the toolchain is pinned in `go.mod`; CI reads it from there)
-- Postgres, Redis and MinIO reachable from wherever the process runs
-- Optional tools, all installed with `go install`:
-  - `air` for hot reload — `github.com/air-verse/air`
-  - `swag` v1.16.4 for the OpenAPI spec — `github.com/swaggo/swag/cmd/swag`
-  - `migrate` for the CLI migration targets — `github.com/golang-migrate/migrate/v4/cmd/migrate`
-  - `golangci-lint` v2.12.2
+## Isi
 
-## Quick start
+| Bagian | Di mana |
+|---|---|
+| Konfigurasi env + validasi | `internal/config` |
+| Routing modular, trusted proxies | `internal/http/router` |
+| Middleware: request ID, logger, recovery, timeout, max body, auth, rate limit | `internal/http/middleware` |
+| Error model tunggal → status HTTP | `internal/apperror` |
+| Envelope response + pagination | `internal/http/response` |
+| Auth JWT via JWKS | `internal/auth` |
+| Rate limit Redis | `internal/http/middleware/ratelimit.go` |
+| HTTP client keluar: retry, circuit breaker, propagasi trace | `internal/httpclient` |
+| Postgres (GORM), Redis, MinIO | `internal/infra` |
+| Health check `/health/live` + `/health/ready` | `internal/health` |
+| Metrics Prometheus | `internal/metrics` |
+| Tracing OpenTelemetry (OTLP HTTP) | `internal/tracing` |
+| pprof di port admin | `internal/profiling` |
+| Migrasi SQL ter-embed di binary | `migrations` |
+| Manifest Kubernetes | `deploy/` |
 
-```sh
-cp .env.example .env      # then fill POSTGRES_USER/PASSWORD and MINIO_ACCESS_KEY/SECRET_KEY
-make migrate-up           # DB_URL is derived from .env by the Makefile
-make dev                  # or: go run ./cmd/server
+---
+
+## Dua port
+
+| Port | Isi | Boleh diakses publik |
+|---|---|---|
+| `4000` (`PORT`) | API `/api/v1/...`, Swagger (hanya `ENV=development`) | Ya |
+| `4001` (`ADMIN_PORT`) | `/health/live`, `/health/ready`, `/metrics`, `/debug/pprof` | **Tidak** |
+
+Port admin sengaja tidak masuk `Service` — dijaga oleh
+`TestTheServiceNeverExposesTheAdminPort`. Prometheus mengambilnya lewat `PodMonitor`
+(scrape level pod), bukan lewat Service.
+
+---
+
+## Menjalankan di lokal
+
+### Prasyarat
+
+Go 1.26+ dan Docker. Tool CLI dipasang lewat `go install` (versi disamakan dengan CI di
+`.github/workflows/ci.yml` — kalau beda, `make docs-check` bisa gagal di CI padahal lolos di
+lokal):
+
+```bash
+go install github.com/air-verse/air@latest
+go install github.com/swaggo/swag/cmd/swag@v1.16.4
+go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.1
+go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
 ```
 
-The public API listens on `PORT` (4000 in `.env.example`), the admin listener on
-`ADMIN_PORT` (4001). In development `/` redirects to `/swagger/index.html`.
+### Langkah
 
-`make help` lists every target.
-
-## What runs where
-
-Two `http.Server`s, two ports, one process. The split is the point: nothing on the admin
-listener is ever reachable through the Service, so metrics and pprof need no auth of their own.
-
-**Public listener — `PORT`**
-
-| Route | Notes |
-| --- | --- |
-| `/api/v1/...` | Every module mounts here. Modules never spell the version prefix themselves. |
-| `/` and `/swagger/*any` | Development only. Absent when `ENV=production`. |
-
-**Admin listener — `ADMIN_PORT`**
-
-| Route | Notes |
-| --- | --- |
-| `/health/live` | Always 200 while the process is up. Liveness. |
-| `/health/ready` | 200 when every checker passes, 503 while draining or when one is down. |
-| `/metrics` | Prometheus text format, own registry, Go and process collectors included. |
-| `/debug/pprof/...` | Explicit routes, index at `/debug/pprof/`. |
-
-The admin engine carries only `Recovery()` — no request ID, no tracing, no metrics on itself.
-
-## Request lifecycle
-
-Two plain `http.Handler` wrappers sit outside gin, then the engine's middleware chain runs
-in this order:
-
-```
-MaxBody          -> http.MaxBytesReader with HTTP_MAX_BODY_BYTES
-  Timeout        -> http.TimeoutHandler with HTTP_HANDLER_TIMEOUT
-    RequestID    -> X-Request-Id, generated when absent or malformed
-    otelgin      -> only when TRACING_ENABLED, /swagger excluded
-    Logger       -> one line per request, 5xx at Warn
-    Metrics      -> duration histogram + in-flight gauge
-    Recovery     -> panic to 500, broken pipe to a Warn and an abort
-    Auth         -> only when AUTH_ENABLED
-    RateLimit    -> only when RATELIMIT_ENABLED
-      handler
+```bash
+cp .env.example .env
 ```
 
-`Timeout` sits outside gin because `http.TimeoutHandler` writes its own response and gin
-never sees it. That is also why `Timeout` sets `X-Request-Id` itself — a request that dies
-on the deadline still carries a correlatable id, and the body is the same error envelope.
+Isi yang kosong: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`.
+Port dependency di `.env.example` (`4432`, `4379`, `4900`) mengarah ke stack infra bersama,
+bukan port default Postgres/Redis/MinIO — sesuaikan kalau punyamu beda.
 
-Its response is rewritten from 503 to **504** by a `timeoutWriter`, and the metrics and log
-middleware both re-read the status from `reqctx.TimedOut` so a timed-out request is never
-recorded as whatever the handler had written.
-
-## Conventions
-
-These are decided. Treat a violation as a regression.
-
-**Modules register themselves.** A module implements `router.Registrar` — `Prefix() string`
-and `RegisterRoutes(g *gin.RouterGroup)` — and `router` never imports a module. Each module
-gets its own subgroup, so a module-local `g.Use(...)` cannot leak into a sibling. Duplicate
-prefixes panic at construction.
-
-**Public routes are declared, not configured.** A module may also implement
-`router.PublicRouter` and return entries like `"GET /examples/:id"`. `router` turns those
-into full paths and hands them to `middleware.Auth` as a skip predicate. A declared route
-that matches nothing registered panics at startup — a typo cannot silently leave a route
-guarded, or silently open one.
-
-**One response envelope.** Success is `{"data": ...}`, with `{"data": ..., "meta": {...}}`
-for paginated lists. Errors are `{"error": {"code", "message", "details?", "request_id"}}`.
-Health reports are the one deliberate exception: raw, unenveloped, because probes and
-monitoring want the plain shape.
-
-**`response.Error` is the only funnel, and the only place a 5xx is logged.** Logging in a
-service or a middleware as well produces two entries for one error. 4xx is never logged at
-error level — bad client input is normal traffic, not an incident.
-
-**`apperror.Details` is client-visible; `cause` is not.** `cause` is unexported so
-`encoding/json` cannot reach it. Never put SQL, stack traces or internal identifiers in
-`Details`. `apperror.Internal` takes no message on purpose.
-
-**Never hand a `*gin.Context` to a service.** It satisfies `context.Context` but its
-`Done()` is nil unless `ContextWithFallback` is set, so cancellation is lost silently.
-Always `c.Request.Context()`.
-
-**Two validation tags, one engine.** `validation.New(tag)` builds the validator and its
-translator; config uses `validate:"..."` over `mapstructure` names, request DTOs use gin's
-`binding:"..."` over `json` names. `bind.Error` turns a binding failure into either a
-`VALIDATION_FAILED` with per-field details, or a `PAYLOAD_TOO_LARGE` when the body tripped
-`MaxBody`.
-
-**`internal/http/reqctx` exists to break an import cycle** between the middleware that
-writes the request id and the response package that reads it. Its key type is `ctxKey int`
-with iota — `struct{}` keys would collide, since all zero-size values of a type are equal.
-
-## Errors
-
-`apperror.Code` maps to a status in one table:
-
-| Code | Status |
-| --- | --- |
-| `VALIDATION_FAILED` | 422 |
-| `UNAUTHORIZED` | 401 |
-| `FORBIDDEN` | 403 |
-| `NOT_FOUND` | 404 |
-| `CONFLICT` | 409 |
-| `PAYLOAD_TOO_LARGE` | 413 |
-| `RATE_LIMITED` | 429 |
-| `CANCELED` | 499 |
-| `INTERNAL` | 500 |
-| `UNAVAILABLE` | 503 |
-| `DEADLINE_EXCEEDED` | 504 |
-
-A service translates its own sentinel errors at its boundary — see `example.mapError` — so a
-handler only ever calls `response.Error(c, err)`.
-
-## Observability
-
-**Logs** are `slog`, text in development and JSON in production, level from `LOG_LEVEL`.
-A `logging.ContextHandler` wraps the chosen handler and stamps `request_id`, and `trace_id`
-plus `span_id` when a span is in the context. Every log line carries `service` and `version`.
-
-**Metrics** are `http_request_duration_seconds` (method, path, status) and
-`http_requests_in_flight`. `path` is `c.FullPath()`, so it is the route template, not the
-raw URL — unmatched requests collapse into the label `unmatched` and cannot blow up
-cardinality.
-
-**Traces** go out over OTLP/HTTP to `TRACING_ENDPOINT`, sampled by
-`ParentBased(TraceIDRatioBased(TRACING_SAMPLE_RATIO))`. gorm, redis and the outbound HTTP
-client are all instrumented, and `otel.SetErrorHandler` routes exporter failures to a Warn
-rather than to stderr. Health checks run under a fixed, non-recording span context so probe
-traffic never fills the backend.
-
-**Profiles** are off by default: `PPROF_BLOCK_PROFILE_RATE` and
-`PPROF_MUTEX_PROFILE_FRACTION` are both 0. `/debug/pprof/block` still answers 200 with a
-valid, empty profile when the rate is 0 — that silent lie is exactly why the two keys exist.
-
-## Auth
-
-Off by default. `AUTH_ENABLED=true` requires `AUTH_JWKS_URL`, `AUTH_ISSUER` and
-`AUTH_AUDIENCE`; `AUTH_ALGORITHMS` defaults to `RS256` and is restricted to RS/ES families,
-so `none` and the HMAC confusion attack are unreachable by configuration.
-
-The verifier fetches a JWK set, refreshes it every 15 minutes, and validates issuer,
-audience, expiry (required) and algorithm with 30s of leeway. The subject lands in the
-request context and shows up as `sub` on every log line for that request.
-
-Two things worth knowing:
-
-- **The 401 body never says why.** Which check failed is written server-side at `Debug`
-  level with the route and the error, and nothing else. Telling the caller which half of a
-  forged token to fix next is a gift to an attacker. `LOG_LEVEL=debug` is the diagnostic
-  path — a restart, not a release.
-- **The verifier is also a health checker.** `Ping` fails while the key set is empty, so a
-  pod that cannot reach the identity provider never becomes ready. If the provider is
-  unreachable at verification time, the error becomes `UNAVAILABLE` (503), not 401 — a
-  client is not told its valid token is invalid because of an outage on this side.
-
-Authorization is not here and will not be. Whether a subject may perform an operation is
-domain knowledge and belongs in the module's service layer. `apperror.Forbidden` is waiting.
-
-## Rate limiting
-
-Off by default. `RATELIMIT_ENABLED=true` with `RATELIMIT_RPS` and `RATELIMIT_BURST` puts a
-Redis token bucket in front of every route.
-
-The key is the authenticated subject when there is one, and `ClientIP()` otherwise, both
-namespaced by `SERVICE_NAME`. Since the bucket lives in Redis it is shared across replicas —
-the limit is per service, not per pod.
-
-**It fails open.** When Redis is unreachable the request is served and a single Warn is
-logged; the next success logs a matching "recovered". Deliberate: a limiter outage should
-not become a service outage. The consequence is that a Redis incident silently removes the
-limit, which is why the recovery pair is logged at all.
-
-Responses carry `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`, and a 429
-adds `Retry-After` with a floor of 1 second.
-
-`ClientIP()` is only trustworthy once `TRUSTED_PROXIES` is right — see POST-DEPLOYMENT.md,
-because getting it wrong puts every anonymous caller in one bucket.
-
-## Outbound HTTP
-
-`internal/httpclient` is the way out. One `Client` per downstream, built from
-`OutboundConfig` and a base URL, closed by the app on shutdown.
-
-The transport stack, outermost first: retry, circuit breaker, request-id propagation,
-`otelhttp`. So a retry is counted once by the breaker per attempt, and every attempt carries
-both the trace context and the inbound `X-Request-Id`.
-
-- Retries are bounded by `OUTBOUND_MAX_ATTEMPTS` (1–5) and only apply to idempotent methods —
-  GET, HEAD, PUT, DELETE, OPTIONS. A POST is never repeated. Backoff is exponential from
-  `OUTBOUND_RETRY_BASE_DELAY` with jitter, and a `Retry-After` header wins over it, capped at
-  30s.
-- `OUTBOUND_TIMEOUT` is **per attempt**, not per call. Budget accordingly: three attempts of
-  5s plus backoff is a worst case near 16s.
-- The breaker opens on `OUTBOUND_BREAKER_FAILURES` *consecutive* failures and half-opens
-  after `OUTBOUND_BREAKER_RESET`. An open breaker is not retried — it fails immediately
-  rather than spending the attempt budget on a downstream that is already known to be down.
-- Redirects are never followed: `CheckRedirect` returns `ErrUseLastResponse`, so a 302 is a
-  response to handle, not a silent second request to an unvetted host.
-- Response bodies are read through a 4 MiB `LimitReader`.
-- Transport and status failures come back as `apperror` values, so a downstream 404 reaching
-  a handler unhandled becomes a 404, not a 500.
-
-## Configuration
-
-Every key is read by viper from `.env` (optional) and then the environment, and the whole
-struct is validated once at startup. **A bad value stops the process** — there is no
-"warn and continue", and the failure message lists every offending field by its env name.
-
-Ordering constraints are enforced too, not just ranges:
-`HTTP_READ_HEADER_TIMEOUT <= HTTP_READ_TIMEOUT <= HTTP_WRITE_TIMEOUT`,
-`HTTP_HANDLER_TIMEOUT < HTTP_WRITE_TIMEOUT`, `SHUTDOWN_DRAIN_DELAY <= SHUTDOWN_TIMEOUT`,
-`POSTGRES_MAX_IDLE_CONNECTIONS <= POSTGRES_MAX_OPEN_CONNECTIONS`, and `ADMIN_PORT != PORT`.
-
-Secrets are typed `config.Secret`, whose `String`, `GoString` and `MarshalJSON` all return
-`[REDACTED]`. A config struct cannot be logged or serialised into a leak by accident;
-`Reveal()` is the single deliberate exit.
-
-`.env.example` is the full list and is kept honest by a test. The keys that have no safe
-default and must be set: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `MINIO_ACCESS_KEY`,
-`MINIO_SECRET_KEY`.
-
-## Migrations
-
-SQL files in `migrations/`, `//go:embed`-ed into the binary, applied by the binary itself:
-
-```sh
-/server migrate      # what the init container runs
-make migrate-up      # the same thing through the migrate CLI, from .env
-make migrate-create name=create_orders_table
+```bash
+make migrate-up DB_URL="postgres://user:pass@localhost:4432/boilerplate?sslmode=disable"
+make dev
 ```
 
-Embedding is what makes the init container work without shipping a second image or mounting
-a volume. A test asserts every `.sql` on disk is embedded, so a migration added and
-forgotten fails the build instead of a deploy.
+`make dev` menjalankan air: `make docs` dulu, build, lalu restart tiap file `.go` atau `.env`
+berubah. Swagger UI di <http://localhost:4000/swagger/index.html> — hanya muncul saat
+`ENV=development`.
 
-One thing to know before you delete `internal/example`: `//go:embed *.sql` refuses to
-compile when the last `.sql` file is gone, and the embed test fails on an empty directory by
-design. Write the replacement migration first, delete `000001` second.
+### Perintah lain
 
-## Adding a module
-
-1. `internal/<name>/` with `model.go`, `dto.go`, `repository.go`, `service.go`,
-   `handler.go`, `route.go` — `internal/example` is the shape, and it exercises Postgres,
-   Redis, MinIO and an outbound call so you can see every seam.
-2. Service dependencies are **interfaces declared in the service file**, not imported
-   structs. That is what makes `service_test.go` need no containers.
-3. Handlers bind, call, and hand errors to `response.Error`. Nothing else.
-4. Sentinel errors are translated in one `mapError` at the service boundary.
-5. Register the handler in `app.buildModules` — one line in the `api` slice.
-6. Add the package to the `swag init -d` list in `make/dev.mk`. If you forget,
-   `cmd/server/docs_test.go` fails: it walks the repo for `@Router` annotations and checks
-   the target lists every annotated package and no stale ones.
-
-Deleting `internal/example` is the intended first act on a fresh clone. It touches
-`app.buildModules`, `make/dev.mk`, the migration, and `DOWNSTREAMS_EXAMPLE_URL`.
-
-## Tests
-
-```sh
-make test             # unit
-make test-race        # what CI runs; CGO_LDFLAGS is set for you on macOS
-make test-integration # build tag `integration`, real containers via testcontainers
-make lint             # config verify + 18 linters
-make ci               # check, test-race, lint, docs-check — CI's order exactly
+```bash
+make            # daftar semua target
+make check      # go build + go vet
+make test       # unit test
+make test-race  # dengan race detector
+make lint       # golangci-lint (18 linter)
+make docs       # regenerate docs/ dari anotasi swag
+make manifests  # validasi deploy/ dengan kubeconform
+make ci         # semua yang dijalankan CI, urutan sama
 ```
 
-Unit tests need nothing running. The integration test brings up Postgres, Redis and MinIO
-through testcontainers and exercises `app.New` and shutdown for real; it is behind the
-`integration` tag and has its own CI job.
+Integration test butuh Docker (testcontainers menyalakan Postgres, Redis, MinIO sungguhan):
+
+```bash
+make test-integration
+```
+
+---
+
+## Alur satu request
+
+```
+MaxBody  →  Timeout  →  RequestID  →  otelgin  →  Logger  →  Metrics  →  Recovery  →  Auth  →  RateLimit  →  handler
+```
+
+Urutannya sengaja:
+
+- **MaxBody paling luar** — body kelebihan batas ditolak sebelum apa pun membacanya.
+- **Timeout di luar gin** — pakai `http.TimeoutHandler`, jadi handler yang macet tetap
+  menghasilkan response. Konsekuensinya seluruh response dibuffer di memori: streaming dan
+  SSE tidak mungkin lewat jalur ini.
+- **Recovery sebelum Auth** — panic di dalam verifier atau limiter ikut tertangkap.
+- **Auth sebelum RateLimit** — kuota dihitung per `sub` kalau token valid, jatuh ke IP kalau
+  tidak. Lihat `middleware.SubjectOrIP`.
+
+Timeout menghasilkan `504`, dan angka itu dilaporkan konsisten di tiga tempat: writer, log,
+dan metrics.
+
+---
+
+## Menulis modul baru
+
+1. Buat paket di `internal/<nama>` berisi `handler.go`, `service.go`, `repository.go`,
+   `route.go`, `dto.go`, `model.go`. Tiru bentuk `internal/example`.
+
+2. Handler wajib memenuhi `router.Registrar`:
+
+   ```go
+   func (h *Handler) Prefix() string { return "/orders" }
+   func (h *Handler) RegisterRoutes(g *gin.RouterGroup) { ... }
+   ```
+
+   Prefix kembar di-`panic` saat boot, bukan didiamkan.
+
+3. Route yang boleh tanpa token dideklarasikan lewat `router.PublicRouter`:
+
+   ```go
+   func (h *Handler) PublicRoutes() []string {
+       return []string{http.MethodGet + " " + h.Prefix()}
+   }
+   ```
+
+   Kalau path yang didaftarkan tidak cocok dengan route mana pun, proses `panic` saat start —
+   supaya route publik tidak pernah salah ketik lalu diam-diam jadi terproteksi (atau
+   sebaliknya).
+
+4. Daftarkan di `internal/app/modules.go`, bagian `api` (port publik) atau `admin`.
+
+5. Error: kembalikan `apperror` dari service, jangan status HTTP.
+   `apperror.NotFound/Conflict/Validation/Unauthorized/Internal/...` — pemetaan ke status ada
+   di `internal/apperror/apperror.go`. `Details` untuk yang boleh dilihat klien, `cause` untuk
+   yang hanya masuk log. Response 5xx dicatat di satu titik saja: `response.Error`.
+
+6. Response: `response.OK/Created/NoContent/Paginated`. Semua terbungkus `{"data": ...}`,
+   error jadi `{"error": {"code","message","details","request_id"}}`.
+
+7. Validasi request pakai tag `binding:"..."`; pesannya diterjemahkan di `internal/http/bind`.
+
+8. Migrasi:
+
+   ```bash
+   make migrate-create name=create_orders_table
+   ```
+
+   File `.sql` ter-embed ke binary lewat `migrations/embed.go`.
+
+**Catatan sebelum modul pertama:** belum ada seam transaksi. GORM membungkus tiap statement
+tulis dalam transaksi sendiri, tapi tidak ada mekanisme untuk membuat dua repository atomik
+dalam satu use-case — itu harus kamu putuskan sendiri.
+
+---
+
+## Konfigurasi
+
+Satu key konfigurasi hidup di empat tempat, dan ketiganya dijaga test:
+
+| Tempat | Dijaga oleh |
+|---|---|
+| `internal/config/config.go` (default + struct + tag validasi) | — |
+| `.env.example` | `TestEveryConfigKeyIsInEnvExample`, `TestEnvExampleHasNoKeyNobodyReads` |
+| `deploy/configmap.yaml` | `TestEveryConfigKeyReachesTheCluster` |
+| `deploy/secret.yaml.example` (khusus kredensial) | — |
+
+Tambah key baru tanpa menambahkannya di semua tempat = test merah.
+
+Validasi bukan cuma per-field, tapi antar-field — service menolak start, bukan berjalan dengan
+konfigurasi yang tidak masuk akal:
+
+- `HTTP_READ_HEADER_TIMEOUT` ≤ `HTTP_READ_TIMEOUT` ≤ `HTTP_WRITE_TIMEOUT`
+- `HTTP_HANDLER_TIMEOUT` < `HTTP_WRITE_TIMEOUT`
+- `SHUTDOWN_DRAIN_DELAY` ≤ `SHUTDOWN_TIMEOUT`
+- `POSTGRES_MAX_IDLE_CONNECTIONS` ≤ `POSTGRES_MAX_OPEN_CONNECTIONS`
+- `ADMIN_PORT` ≠ `PORT`
+- `TRUSTED_PROXIES` harus CIDR, dan `0.0.0.0/0` ditolak
+- `AUTH_*` wajib terisi kalau `AUTH_ENABLED=true`
+
+Password dan secret bertipe `config.Secret`: mencetaknya menghasilkan `[REDACTED]`, termasuk
+lewat `%v`, `%#v`, dan JSON.
+
+**Jebakan:** viper memperlakukan env var kosong sebagai tidak diset, jadi `POSTGRES_HOST: ""`
+di ConfigMap akan jatuh ke default `localhost` — pod tetap Ready sambil bicara dengan dirinya
+sendiri. Isi nilainya, jangan dikosongkan, kecuali memang disengaja seperti `TRUSTED_PROXIES`.
+
+---
+
+## Deployment
+
+### 1. Sebelum apa pun — sunting `deploy/configmap.yaml`
+
+| Key | Yang harus dipastikan |
+|---|---|
+| `POSTGRES_HOST`, `REDIS_HOST`, `MINIO_ENDPOINT` | Nama Service yang benar di namespace tujuan |
+| `POSTGRES_SSL_MODE` | `require` atau lebih ketat kalau DB di luar cluster |
+| `TRUSTED_PROXIES` | CIDR pod ingress. **Kosong = `ClientIP()` mengembalikan IP pod ingress**, sehingga rate limit per-IP jadi satu ember untuk semua orang |
+| `DOWNSTREAMS_EXAMPLE_URL` | Ganti/hapus bersama modul example |
+| `TRACING_ENDPOINT` | Collector OTLP HTTP yang sebenarnya; kalau tidak ada, set `TRACING_ENABLED=false` |
+| `AUTH_JWKS_URL`, `AUTH_ISSUER`, `AUTH_AUDIENCE` | Wajib kalau `AUTH_ENABLED=true` — kalau salah, pod gagal start (dan itu memang disengaja) |
+| `RATELIMIT_RPS`, `RATELIMIT_BURST` | Baru berlaku kalau `RATELIMIT_ENABLED=true` |
+
+Cari CIDR ingress:
+
+```bash
+kubectl get pods -n ingress-nginx -o wide
+```
+
+### 2. Secret
+
+```bash
+cp deploy/secret.yaml.example deploy/secret.yaml   # sudah di .gitignore
+```
+
+Isi `POSTGRES_USER`, `POSTGRES_PASSWORD`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`,
+`REDIS_PASSWORD`, lalu:
+
+```bash
+kubectl apply -f deploy/secret.yaml
+```
+
+### 3. Kredensial pull GHCR
+
+`deployment.yaml` merujuk `imagePullSecrets: ghcr`. Buat dulu, kalau tidak pod berhenti di
+`ImagePullBackOff`:
+
+```bash
+kubectl create secret docker-registry ghcr \
+  --docker-server=ghcr.io \
+  --docker-username=<user-github> \
+  --docker-password=<personal-access-token>
+```
+
+### 4. Image
+
+Push tag `v*` — workflow `image.yml` build `linux/amd64` + `linux/arm64` lalu push ke
+`ghcr.io/<owner>/<repo>`:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Lalu ganti tag image **di dua tempat** di `deploy/deployment.yaml`: init container `migrate`
+dan container `server`. Keduanya harus sama — dijaga
+`TestTheMigrationInitContainerRunsTheSameImage`.
+
+### 5. Apply
+
+```bash
+kubectl apply -f deploy/configmap.yaml
+kubectl apply -f deploy/deployment.yaml -f deploy/service.yaml -f deploy/pdb.yaml
+kubectl apply -f deploy/podmonitor.yaml    # hanya kalau Prometheus Operator terpasang
+```
+
+Migrasi jalan sendiri: init container `migrate` menjalankan `/server migrate` sebelum server
+menyala. Dua replica aman jalan bersamaan — golang-migrate memakai advisory lock Postgres.
+
+### 6. Verifikasi
+
+```bash
+kubectl rollout status deploy/gin-boilerplate
+kubectl logs deploy/gin-boilerplate -c migrate      # "schema migrated" atau "already up to date"
+kubectl logs deploy/gin-boilerplate -f
+```
+
+Probe dari dalam cluster (port admin tidak terjangkau dari luar):
+
+```bash
+kubectl port-forward deploy/gin-boilerplate 4001:4001
+curl -s localhost:4001/health/ready | jq
+curl -s localhost:4001/metrics | head
+```
+
+`/health/ready` mengembalikan status tiap dependency beserta latensinya. `503` berarti ada
+yang `down` — bacanya di field `checks`.
+
+### 7. Rollback
+
+```bash
+kubectl rollout undo deploy/gin-boilerplate
+```
+
+**Skema database tidak ikut mundur.** `kubectl rollout undo` hanya mengembalikan image.
+Kalau migrasi terakhir merusak, turunkan manual:
+
+```bash
+make migrate-down DB_URL="postgres://user:pass@host:5432/db?sslmode=require"
+```
+
+Karena itu, tulis migrasi yang kompatibel mundur (tambah kolom nullable dulu, hapus kolom di
+rilis berikutnya) supaya rollback image saja selalu cukup.
+
+### Yang terjadi saat pod dimatikan
+
+1. SIGTERM diterima.
+2. `/health/ready` langsung membalas `draining` → kube-proxy mencabut endpoint.
+3. Tunggu `SHUTDOWN_DRAIN_DELAY` (5s) — request yang sudah terlanjur dirutekan tetap dilayani.
+4. `server.Shutdown` menunggu request in-flight, batas `SHUTDOWN_TIMEOUT` (30s).
+5. Koneksi ditutup terbalik dari urutan pembukaannya.
+
+Total 35s, di bawah `terminationGracePeriodSeconds: 45` — dijaga
+`TestGracePeriodOutlastsTheDrain`. Kalau kamu menaikkan drain atau timeout, naikkan juga grace
+period-nya.
+
+---
+
+## Yang belum ada di `deploy/`
+
+Bukan bug, tapi harus kamu sadari sebelum dipakai serius:
+
+- **NetworkPolicy** — port `4001` berisi pprof dan metrics, dan pod mana pun di namespace bisa
+  menghubunginya langsung lewat IP pod. Ini yang membuat pengisian `TRUSTED_PROXIES` di atas
+  jadi wajib, bukan opsional.
+- **Ingress** — tidak disertakan karena bentuknya beda tiap cluster.
+- **HPA** — tidak ada. `resources.limits.cpu` juga sengaja dikosongkan (limit CPU menyebabkan
+  throttling pada beban burst); memory tetap dibatasi.
+- **ServiceAccount khusus** — pod memakai SA default, tapi `automountServiceAccountToken:
+  false` sudah diset.
+
+---
+
+## Batas yang diketahui
+
+- **Tidak ada seam transaksi** (lihat bagian modul baru).
+- **Budget outbound sempit.** `OUTBOUND_TIMEOUT` berlaku per percobaan, jadi default 3 × 5s +
+  backoff ≈ 15,3s berhadapan dengan `HTTP_HANDLER_TIMEOUT` 18s — sisa kurang dari 3 detik.
+  Menaikkan salah satu key outbound melewati batas itu, dan gejalanya `504` di sisi masuk
+  tanpa error apa pun di sisi keluar. Header `Retry-After` dari downstream (dihormati sampai
+  30s) bisa melampaui budget sendirian.
+- **Retry hanya untuk method idempoten** (GET, HEAD, PUT, DELETE, OPTIONS). Breaker trip pada
+  kegagalan berturut-turut, dan breaker yang terbuka tidak di-retry.
+- **Rate limiter fail-open.** Redis mati = request diteruskan, dicatat sekali sebagai
+  `rate limiter unavailable`.
+- **Streaming/SSE tidak didukung** karena `http.TimeoutHandler` membuffer response.
+- **Swagger hanya di `ENV=development`.**
+
+---
 
 ## CI
 
-- **ci.yml** — build, vet, race tests, lint, `docs-check`, and a container build, on every
-  push to main and every PR. `docs-check` regenerates the spec and fails on any diff, so a
-  hand-edited `docs/` cannot survive.
-- **image.yml** — builds on PRs, and on a `v*` tag pushes multi-arch to GHCR. Before pushing
-  it runs the image once and greps the startup log for the version it was built with, so a
-  broken `-ldflags` cannot ship.
-- **security.yml** — govulncheck weekly and on every PR. Dependabot covers Go modules,
-  GitHub Actions and Docker.
-
-## Deploying
-
-`deploy/` holds a ConfigMap, a Secret example, a Service and a Deployment with the migration
-init container, both probes, a read-only root filesystem and a non-root user.
-
-```sh
-cp deploy/secret.yaml.example deploy/secret.yaml   # gitignored
-kubectl apply -f deploy/
-```
-
-**Read POST-DEPLOYMENT.md before the first apply.** It carries the pre-flight items, the
-values only a live cluster can supply, and the failure modes that are invisible until they
-are not.
+| Workflow | Isi |
+|---|---|
+| `ci.yml` | build, vet, race, lint, docs-check, kubeconform, build image, integration test |
+| `image.yml` | build multi-arch, smoke test versi, push ke GHCR saat tag `v*` |
+| `security.yml` | govulncheck tiap Senin dan tiap PR |
