@@ -40,6 +40,8 @@ func newEngine(opts Options) *gin.Engine {
 	engine := gin.New()
 	_ = engine.SetTrustedProxies(nil)
 
+	public := publicRoutes(apiBasePath, opts.API)
+
 	engine.MaxMultipartMemory = maxMultipartMemory
 	mw := []gin.HandlerFunc{middleware.RequestID()}
 	if opts.Tracing {
@@ -55,11 +57,7 @@ func newEngine(opts Options) *gin.Engine {
 	}
 	mw = append(mw, middleware.Recovery())
 	if opts.Auth != nil {
-		mw = append(mw, middleware.Auth(opts.Auth, func(c *gin.Context) bool {
-			p := c.Request.URL.Path
-
-			return p == "/" || strings.HasPrefix(p, "/swagger")
-		}))
+		mw = append(mw, middleware.Auth(opts.Auth, skipAuth(public)))
 	}
 	if opts.RateLimit != nil {
 		mw = append(mw, middleware.RateLimit(*opts.RateLimit))
@@ -69,6 +67,8 @@ func newEngine(opts Options) *gin.Engine {
 
 	seen := make(map[string]struct{})
 	mount(engine.Group(apiBasePath), opts.API, seen)
+
+	assertPublicRoutesExist(engine, public)
 
 	if opts.Config.IsDevelopment() {
 		engine.GET("/", func(ctx *gin.Context) {
@@ -90,6 +90,50 @@ func NewAdmin(mods []Registrar) *gin.Engine {
 
 	mount(engine.Group("/"), mods, make(map[string]struct{}))
 	return engine
+}
+
+func publicRoutes(base string, mods []Registrar) map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, m := range mods {
+		p, ok := m.(PublicRouter)
+		if !ok {
+			continue
+		}
+		for _, entry := range p.PublicRoutes() {
+			method, path, found := strings.Cut(entry, " ")
+			if !found {
+				panic(fmt.Sprintf("router: %T declares %q with no method", m, entry))
+			}
+			out[method+" "+base+path] = struct{}{}
+		}
+	}
+	return out
+}
+
+func skipAuth(public map[string]struct{}) func(c *gin.Context) bool {
+	return func(c *gin.Context) bool {
+		p := c.Request.URL.Path
+		if p == "/" || strings.HasPrefix(p, "/swagger") {
+			return true
+		}
+
+		_, ok := public[c.Request.Method+" "+c.FullPath()]
+
+		return ok
+	}
+}
+
+func assertPublicRoutesExist(engine *gin.Engine, public map[string]struct{}) {
+	registered := make(map[string]struct{})
+	for _, r := range engine.Routes() {
+		registered[r.Method+" "+r.Path] = struct{}{}
+	}
+
+	for key := range public {
+		if _, ok := registered[key]; !ok {
+			panic(fmt.Sprintf("router: %q is declared public but no route matches it", key))
+		}
+	}
 }
 
 func mount(parent *gin.RouterGroup, mods []Registrar, seen map[string]struct{}) {
