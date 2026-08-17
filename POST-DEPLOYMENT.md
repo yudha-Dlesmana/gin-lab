@@ -57,9 +57,15 @@ a 401 that reads like a missing tag.
 
 ```sh
 kubectl apply -f deploy/configmap.yaml            # Secret already created, see above
-kubectl apply -f deploy/service.yaml -f deploy/deployment.yaml
+kubectl apply -f deploy/service.yaml -f deploy/deployment.yaml -f deploy/pdb.yaml
 kubectl rollout status deploy/gin-boilerplate
+kubectl apply -f deploy/podmonitor.yaml           # needs the Prometheus Operator, see Metrics
 ```
+
+**Do not reach for `kubectl apply -f deploy/`.** The directory now holds `podmonitor.yaml`,
+whose CRD is not part of Kubernetes, so on a cluster without the Prometheus Operator the
+apply is expected to fail and take the manifests you did want down with it. *Expected, not
+verified* — no cluster has seen this file yet. Check it the first time and correct this line.
 
 ConfigMap and Secret first: `envFrom` is resolved at pod creation, so a pod that starts
 before they exist fails with `CreateContainerConfigError` rather than waiting.
@@ -240,11 +246,64 @@ a 5xx, and the expression yields nothing rather than 0 — which reads as "no da
 Confirm this against the real deployment before trusting the first alert you write. It is
 the one thing in this file that cannot be checked from the repository.
 
-**The admin port is not in the Service.** `deploy/service.yaml` exposes 4000 only, so
-`/metrics` on 4001 is reachable through the pod IP but not through the Service. Prometheus
-needs pod-level scraping — annotations on the pod template, or a `ServiceMonitor` against a
-second Service that exposes the admin port. Neither is in `deploy/`; pick one deliberately
-rather than discovering the gap when a dashboard stays empty.
+**The admin port is not in the Service, and scraping goes through `deploy/podmonitor.yaml`.**
+`deploy/service.yaml` exposes 4000 only, so `/metrics` on 4001 is reachable through the pod
+IP but not through the Service. A PodMonitor targets pods directly, which is the only option
+that leaves that decision intact — the rejected alternatives were pod annotations (a scrape
+convention nothing validates, and one that kube-prometheus-stack ignores by default) and a
+second Service exposing 4001, which would also slip past
+`TestTheServiceNeverExposesTheAdminPort`, since that test reads `service.yaml` alone.
+
+It requires the Prometheus Operator. Without the CRD, `kubectl apply` fails outright with
+`no matches for kind "PodMonitor"`, and the fallback is pod annotations.
+
+Two invariants are already locked from the repository —
+`TestThePodMonitorSelectsTheDeploymentsPods` and
+`TestThePodMonitorScrapesTheAdminPortByName` — because kubeconform cannot see either.
+Measured 2026-08-17: a typo in the selector and a typo in the port name both pass `-strict`,
+since every string is schema-valid. Note that `make manifests` needs two `-schema-location`
+flags to validate a CRD at all; naming one location drops the default rather than adding to it.
+
+**Nothing below this line has been run.** `deploy/podmonitor.yaml` has never met a cluster —
+as of 2026-08-17 it is validated by kubeconform and by the two Go tests, and that is all. The
+sequence and the failure modes are what to expect, not what was observed; correct them the
+first time they meet a real Prometheus.
+
+**What the repository cannot check, and the order to check it in:**
+
+```sh
+kubectl get crd podmonitors.monitoring.coreos.com     # operator present at all?
+kubectl apply -f deploy/podmonitor.yaml
+kubectl get podmonitor gin-boilerplate -o yaml        # fields survived the round trip?
+
+kubectl get prometheus -A -o custom-columns=\
+'NS:.metadata.namespace,NAME:.metadata.name,PM_SEL:.spec.podMonitorSelector,NS_SEL:.spec.podMonitorNamespaceSelector'
+```
+
+That last one is where an accepted PodMonitor still yields no targets, and it fails silently
+both ways. If `podMonitorSelector` carries `matchLabels`, this PodMonitor must carry those
+labels too — kube-prometheus-stack usually keys on `release: <helm-release>`. If
+`podMonitorNamespaceSelector` is empty, Prometheus **only searches its own namespace**, so a
+PodMonitor deployed beside the service is never seen.
+
+Then confirm the target itself:
+
+```sh
+kubectl port-forward -n <ns> svc/<prometheus> 9090:9090
+curl -s localhost:9090/api/v1/targets \
+  | jq '.data.activeTargets[] | select(.labels.job | test("gin-boilerplate")) | {health, scrapeUrl}'
+```
+
+`scrapeUrl` must end in `:4001/metrics`. Prove metrics landed with
+`http_requests_in_flight` — a gauge registered at startup, so it appears immediately at 0 —
+and **not** with `http_request_duration_seconds`, which by the rule above does not exist
+until the first request. Measuring the scrape with the histogram makes a healthy target read
+as a broken one.
+
+None of this needs the target cluster to rehearse: a local Prometheus scraping
+`host.docker.internal:4001` against `make dev` proves the metrics are scrapeable and lets you
+write the first alert. What it cannot prove is the operator wiring above, because those
+selectors are specific to whichever Prometheus install you end up with.
 
 `path` is the route template, never the raw URL, and unmatched requests all collapse into
 `unmatched`. A scanner hitting random paths cannot explode cardinality.
@@ -296,15 +355,25 @@ it happens at 3am.
 
 None of these block a working deployment. All of them matter once something goes wrong.
 
-- **No PodDisruptionBudget**, with `replicas: 2`. A node drain may evict both pods at once
-  and take the service down during routine maintenance. A `minAvailable: 1` PDB is the fix.
-- **No NetworkPolicy.** The admin port carries pprof and metrics with no authentication of
-  their own, and while it is not exposed through the Service, any pod in the namespace can
-  reach it on the pod IP. pprof endpoints can dump heap contents.
-- **`automountServiceAccountToken` is not disabled.** Every pod carries a token for an API
-  it never calls.
+- **No NetworkPolicy, and this is the one that is a problem now rather than later.** The
+  admin port carries pprof and metrics with no authentication of their own, and while it is
+  not exposed through the Service, any pod in the namespace can reach it on the pod IP —
+  `/debug/pprof/heap` hands over whatever happens to be in memory. Two things make it worth
+  planning rather than writing blind. Its ingress rule for 4001 depends on where Prometheus
+  runs, which the PodMonitor decision settles only once there is a real install. And it
+  cannot be rehearsed on a default kind cluster: kindnet does not enforce NetworkPolicy at
+  all, so a policy applies cleanly, does nothing, and reads as a pass — the same shape of
+  false confidence as a PDB selector that matches no pods. Testing one needs kind created
+  with `--disable-default-cni` and Calico or Cilium installed. Beware also that a
+  default-deny ingress rule can cut kubelet's probe traffic, which arrives from the node
+  rather than from a pod, and whether that is exempt is CNI-specific. *Both of those last
+  two are from the documentation, not measured here — confirm before relying on either.*
 - **No HorizontalPodAutoscaler and no CPU limit** — only a memory limit. That is a defensible
-  choice (CPU limits cause throttling latency), but it means replica count is manual.
+  choice (CPU limits cause throttling latency), but it means replica count is manual. Note
+  the arithmetic before scaling: `POSTGRES_MAX_OPEN_CONNECTIONS` is 25 per pod, so two
+  replicas can hold 50 connections and four replicas reach 100 — the stock Postgres
+  `max_connections`, some of which is reserved for superusers. The two numbers live in
+  different files and nothing adds them up for you.
 - **No Ingress.** Nothing external reaches the Service until one exists — and adding one is
   what makes the `TRUSTED_PROXIES` section above mandatory rather than optional.
 

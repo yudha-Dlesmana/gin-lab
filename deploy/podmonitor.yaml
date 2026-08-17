@@ -1,0 +1,14 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: gin-boilerplate
+  labels:
+    app: gin-boilerplate
+spec:
+  selector:
+    matchLabels:
+      app: gin-boilerplate
+  podMetricsEndpoints:
+    - port: admin
+      path: /metrics
+      interval: 30s

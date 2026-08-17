@@ -47,6 +47,9 @@ type deploymentFile struct {
 		Replicas int           `yaml:"replicas"`
 		Selector labelSelector `yaml:"selector"`
 		Template struct {
+			Metadata struct {
+				Labels map[string]string `yaml:"labels"`
+			} `yaml:"metadata"`
 			Spec struct {
 				TerminationGracePeriodSeconds int `yaml:"terminationGracePeriodSeconds"`
 				SecurityContext               struct {
@@ -80,6 +83,16 @@ type pdbFile struct {
 		MinAvailable   *int          `yaml:"minAvailable"`
 		MaxUnavailable *int          `yaml:"maxUnavailable"`
 		Selector       labelSelector `yaml:"selector"`
+	} `yaml:"spec"`
+}
+
+type podMonitorFile struct {
+	Spec struct {
+		Selector            labelSelector `yaml:"selector"`
+		PodMetricsEndpoints []struct {
+			Port string `yaml:"port"`
+			Path string `yaml:"path"`
+		} `yaml:"podMetricsEndpoints"`
 	} `yaml:"spec"`
 }
 
@@ -297,6 +310,83 @@ func TestThePDBSelectsTheDeploymentsPods(t *testing.T) {
 			"an error to Kubernetes — it is admitted, `kubectl get pdb` reports 0 expected pods, and "+
 			"a node drain evicts every replica at once. The failure looks exactly like having no PDB "+
 			"at all, which is why it survives a review", got, want)
+	}
+}
+
+func podMonitor(t *testing.T) podMonitorFile {
+	t.Helper()
+
+	var pm podMonitorFile
+	manifest(t, "podmonitor.yaml", &pm)
+
+	return pm
+}
+
+// kubeconform validates the shape of podmonitor.yaml, never its correspondence to anything else:
+// measured 2026-08-17, a typo in the selector and a typo in the port name both pass -strict,
+// because every string is schema-valid. Both sides of each pair live in this repository, so the
+// two tests below cover exactly what the schema structurally cannot see.
+func TestThePodMonitorSelectsTheDeploymentsPods(t *testing.T) {
+	labels := podSpec(t).Spec.Template.Metadata.Labels
+	selector := podMonitor(t).Spec.Selector.MatchLabels
+
+	if len(labels) == 0 {
+		t.Fatal("deployment.yaml has no spec.template.metadata.labels: nothing to compare against")
+	}
+	if len(selector) == 0 {
+		t.Fatal("podmonitor.yaml has an empty selector: it matches every pod in the namespace, so " +
+			"Prometheus scrapes whatever else is deployed beside this service")
+	}
+
+	for k, want := range selector {
+		got, ok := labels[k]
+		if !ok || got != want {
+			t.Errorf("podmonitor.yaml selects %s=%q, the pods carry %v: a PodMonitor that matches "+
+				"no pod is not an error to Kubernetes — it is admitted, Prometheus simply finds "+
+				"zero targets, and the only symptom is metrics that never arrive", k, want, labels)
+		}
+	}
+}
+
+func TestThePodMonitorScrapesTheAdminPortByName(t *testing.T) {
+	data := manifestConfigMap(t)
+
+	admin, err := strconv.Atoi(data["ADMIN_PORT"])
+	if err != nil {
+		t.Fatalf("ADMIN_PORT = %q: %v", data["ADMIN_PORT"], err)
+	}
+
+	declared := make(map[string]int)
+	for _, c := range podSpec(t).Spec.Template.Spec.Containers {
+		for _, p := range c.Ports {
+			declared[p.Name] = p.ContainerPort
+		}
+	}
+
+	endpoints := podMonitor(t).Spec.PodMetricsEndpoints
+	if len(endpoints) == 0 {
+		t.Fatal("podmonitor.yaml declares no podMetricsEndpoints: nothing is scraped")
+	}
+
+	for _, e := range endpoints {
+		port, ok := declared[e.Port]
+		if !ok {
+			t.Errorf("podmonitor.yaml scrapes port %q, the pod declares %v: the name has to match a "+
+				"containerPort name, and a name that matches nothing yields a target that never "+
+				"appears rather than an error", e.Port, declared)
+
+			continue
+		}
+		if port != admin {
+			t.Errorf("podmonitor.yaml scrapes %q (%d), but ADMIN_PORT is %d: /metrics is served by "+
+				"the admin engine only, so scraping the API port collects a 404 instead",
+				e.Port, port, admin)
+		}
+		if e.Path != "" && e.Path != "/metrics" {
+			t.Errorf("podmonitor.yaml scrapes path %q: the admin engine mounts the registry at "+
+				"/metrics, and any other path answers 404 while the target still reports as "+
+				"configured", e.Path)
+		}
 	}
 }
 

@@ -10,4 +10,6 @@ manifests:	## Validate deploy/ against the Kubernetes schemas
 				-summary \
 				-kubernetes-version $(KUBERNETES_VERSION) \
 				-cache $(KUBECONFORM_CACHE) \
+				-schema-location default \
+				-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
 				deploy/
