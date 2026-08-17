@@ -9,22 +9,44 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type fakeChecker struct {
-	name  string
-	err   error
-	pings atomic.Int32
+	name      string
+	err       error
+	panicWith any
+	sleep     time.Duration
+	pings     atomic.Int32
 }
 
 func (f *fakeChecker) Name() string { return f.name }
 
 func (f *fakeChecker) Ping(context.Context) error {
 	f.pings.Add(1)
+
+	if f.sleep > 0 {
+		time.Sleep(f.sleep)
+	}
+	if f.panicWith != nil {
+		panic(f.panicWith)
+	}
+
 	return f.err
+}
+
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	return &buf
 }
 
 func TestReadyReportsEveryChecker(t *testing.T) {
@@ -205,6 +227,124 @@ func TestProbesProduceNoSpans(t *testing.T) {
 	if got := len(rec.Ended()); got != 1 {
 		t.Errorf("spans after a normal request = %d, want 1: the suppression leaked "+
 			"out of the checker and is now dropping real traffic", got)
+	}
+}
+
+func TestAPanickingCheckerBecomesADownReportInsteadOfACrash(t *testing.T) {
+	captureLogs(t)
+
+	boom := &fakeChecker{name: "minio", panicWith: "nil client"}
+	fine := &fakeChecker{name: "postgres"}
+
+	report := NewService(boom, fine).Ready(context.Background())
+
+	if report.Status != StatusDown {
+		t.Errorf("Status = %q, want %q", report.Status, StatusDown)
+	}
+	if len(report.Checks) != 2 {
+		t.Fatalf("len(Checks) = %d, want 2: a panicking checker left a hole in the report",
+			len(report.Checks))
+	}
+
+	for _, c := range report.Checks {
+		switch c.Name {
+		case "minio":
+			if c.Status != StatusDown {
+				t.Errorf("minio: Status = %q, want %q", c.Status, StatusDown)
+			}
+		case "postgres":
+			if c.Status != StatusUp {
+				t.Errorf("postgres: Status = %q, want %q: one checker panicking took a healthy "+
+					"one down with it", c.Status, StatusUp)
+			}
+		default:
+			t.Errorf("unexpected check %q: the panicking checker lost its name and the report "+
+				"cannot say which dependency failed", c.Name)
+		}
+	}
+}
+
+// Without the recover in check, this test does not fail — the whole test binary dies with it,
+// which is exactly what the process does when kubelet calls /health/ready every five seconds.
+func TestAPanickingCheckerLeavesTheServiceAnswering(t *testing.T) {
+	captureLogs(t)
+
+	svc := NewService(&fakeChecker{name: "minio", panicWith: errors.New("nil client")})
+
+	for range 3 {
+		if report := svc.Ready(context.Background()); report.Status != StatusDown {
+			t.Fatalf("Status = %q, want %q", report.Status, StatusDown)
+		}
+	}
+}
+
+func TestAPanickingCheckerKeepsItsPanicOutOfTheResponse(t *testing.T) {
+	captureLogs(t)
+
+	const secret = "runtime error: invalid memory address at 10.4.2.9"
+
+	report := NewService(&fakeChecker{name: "minio", panicWith: secret}).
+		Ready(context.Background())
+
+	body, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	if strings.Contains(string(body), secret) || strings.Contains(string(body), "goroutine") {
+		t.Errorf("the response carries the panic value or its stack: %s", body)
+	}
+	if !strings.Contains(string(body), "minio") || !strings.Contains(string(body), StatusDown) {
+		t.Errorf("the response no longer says which dependency is down: %s", body)
+	}
+}
+
+func TestAPanickingCheckerLogsAtErrorWithItsStack(t *testing.T) {
+	const cause = "nil client"
+
+	buf := captureLogs(t)
+
+	NewService(&fakeChecker{name: "minio", panicWith: cause}).Ready(context.Background())
+
+	line := buf.String()
+	if !strings.Contains(line, cause) {
+		t.Errorf("the panic value reached neither the body nor the log: %s", line)
+	}
+	if !strings.Contains(line, `"check":"minio"`) {
+		t.Errorf("the line does not name the checker: %s", line)
+	}
+	if !strings.Contains(line, `"stack":"goroutine`) {
+		t.Errorf("the line carries no stack, so the only record of where the panic came from "+
+			"is gone: %s", line)
+	}
+	if !strings.Contains(line, `"level":"ERROR"`) {
+		t.Errorf("level is not ERROR: a dependency being down is WARN because it is expected, "+
+			"but a checker panicking is a bug in this process and nothing else will report "+
+			"it: %s", line)
+	}
+}
+
+func TestAPanickingCheckerReportsLatencyInMilliseconds(t *testing.T) {
+	captureLogs(t)
+
+	const slept = 20 * time.Millisecond
+
+	report := NewService(&fakeChecker{name: "minio", sleep: slept, panicWith: "boom"}).
+		Ready(context.Background())
+
+	if len(report.Checks) != 1 {
+		t.Fatalf("len(Checks) = %d, want 1", len(report.Checks))
+	}
+
+	got := report.Checks[0].LatencyMs
+	if got < slept.Milliseconds() {
+		t.Errorf("LatencyMs = %d, want at least %d: the panic path is not measuring from the "+
+			"start of the check", got, slept.Milliseconds())
+	}
+	if got > 1000 {
+		t.Errorf("LatencyMs = %d for a check that took %s: the field is milliseconds, so the "+
+			"panic path is reporting a different unit and a checker that died instantly reads "+
+			"as one that hung", got, slept)
 	}
 }
 

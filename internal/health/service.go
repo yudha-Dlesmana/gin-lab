@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -71,26 +72,45 @@ func (s *Service) Ready(ctx context.Context) Report {
 
 func (s *Service) Drain() { s.draining.Store(true) }
 
-func (s *Service) check(ctx context.Context, c Checker) Result {
+func (s *Service) check(ctx context.Context, c Checker) (res Result) {
+	name := c.Name()
 	ctx = trace.ContextWithSpanContext(ctx, probeSpanContext)
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
 	start := time.Now()
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		slog.ErrorContext(ctx, "health check panicked",
+			slog.String("check", name),
+			slog.Any("panic", r),
+			slog.String("stack", string(debug.Stack())),
+		)
+		res = Result{
+			Name:      name,
+			Status:    StatusDown,
+			LatencyMs: time.Since(start).Milliseconds(),
+		}
+	}()
+
 	err := c.Ping(ctx)
 
-	res := Result{
-		Name:      c.Name(),
+	res = Result{
+		Name:      name,
 		Status:    StatusUp,
 		LatencyMs: time.Since(start).Milliseconds(),
 	}
 	if err != nil {
 		res.Status = StatusDown
 		slog.WarnContext(ctx, "health check failed",
-			slog.String("check", c.Name()),
+			slog.String("check", name),
 			slog.String("error", err.Error()),
 		)
 	}
+
 	return res
 }
