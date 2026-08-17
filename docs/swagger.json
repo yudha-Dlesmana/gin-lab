@@ -1,7 +1,7 @@
 {
     "swagger": "2.0",
     "info": {
-        "description": "Boilerplate",
+        "description": "Starting point for a new service.",
         "title": "Gin Boilerplate API",
         "contact": {},
         "version": "0.1"

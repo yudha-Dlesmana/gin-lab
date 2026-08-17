@@ -295,7 +295,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/",
 	Schemes:          []string{},
 	Title:            "Gin Boilerplate API",
-	Description:      "Boilerplate",
+	Description:      "Starting point for a new service.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",
