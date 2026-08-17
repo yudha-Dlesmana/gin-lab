@@ -34,10 +34,12 @@ func (f *fakeLimiter) Allow(
 	return f.result, f.err
 }
 
-func allowed(remaining int, resetAfter time.Duration) *redis_rate.Result {
+const remainingAfterOne = 49
+
+func allowed(resetAfter time.Duration) *redis_rate.Result {
 	return &redis_rate.Result{
 		Allowed:    1,
-		Remaining:  remaining,
+		Remaining:  remainingAfterOne,
 		ResetAfter: resetAfter,
 		RetryAfter: -1,
 	}
@@ -85,7 +87,7 @@ func getThings(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 }
 
 func TestRateLimitLetsAnAllowedRequestThrough(t *testing.T) {
-	l := &fakeLimiter{result: allowed(49, 700*time.Millisecond)}
+	l := &fakeLimiter{result: allowed(700 * time.Millisecond)}
 	engine, probe := limitedEngine(t, l, nil)
 
 	rec := getThings(t, engine)
@@ -99,7 +101,7 @@ func TestRateLimitLetsAnAllowedRequestThrough(t *testing.T) {
 }
 
 func TestRateLimitAdvertisesTheBudgetOnAnAllowedRequest(t *testing.T) {
-	l := &fakeLimiter{result: allowed(49, 700*time.Millisecond)}
+	l := &fakeLimiter{result: allowed(700 * time.Millisecond)}
 	engine, _ := limitedEngine(t, l, nil)
 
 	rec := getThings(t, engine)
@@ -239,7 +241,7 @@ func TestRateLimitLogsAgainAfterRecovery(t *testing.T) {
 	getThings(t, engine)
 
 	l.err = nil
-	l.result = allowed(49, time.Second)
+	l.result = allowed(time.Second)
 	getThings(t, engine)
 
 	l.err = errors.New("dial tcp: connection refused")
@@ -319,7 +321,7 @@ func TestSubjectOrIPNamespacesByService(t *testing.T) {
 }
 
 func TestTwoSubjectsDoNotShareABudget(t *testing.T) {
-	l := &fakeLimiter{result: allowed(49, time.Second)}
+	l := &fakeLimiter{result: allowed(time.Second)}
 
 	engine, _ := limitedEngine(t, l, SubjectOrIP("billing"))
 	engine.Use()

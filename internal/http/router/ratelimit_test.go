@@ -54,7 +54,7 @@ func TestTheLimiterKeysOnTheSubjectWhenAuthRunsFirst(t *testing.T) {
 		RateLimit: limitOptions(l),
 	})
 
-	if rec := call(t, engine, "/api/v1/thing/ping", "abc.def.ghi"); rec.Code != http.StatusOK {
+	if rec := call(t, engine, "abc.def.ghi"); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 
@@ -78,7 +78,7 @@ func TestTheLimiterFallsBackToTheAddressWhenNoAuthRuns(t *testing.T) {
 		RateLimit: limitOptions(l),
 	})
 
-	if rec := call(t, engine, "/api/v1/thing/ping", ""); rec.Code != http.StatusOK {
+	if rec := call(t, engine, ""); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 
@@ -97,7 +97,7 @@ func TestARejectedRequestNeverReachesTheRoute(t *testing.T) {
 		RateLimit: limitOptions(l),
 	})
 
-	rec := call(t, engine, "/api/v1/thing/ping", "")
+	rec := call(t, engine, "")
 
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusTooManyRequests)
@@ -120,7 +120,7 @@ func TestALimitedRequestStillReachesTheAccessLog(t *testing.T) {
 		RateLimit: limitOptions(l),
 	})
 
-	if rec := call(t, engine, "/api/v1/thing/ping", ""); rec.Code != http.StatusTooManyRequests {
+	if rec := call(t, engine, ""); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusTooManyRequests)
 	}
 
@@ -147,7 +147,7 @@ func TestALimitedRequestIsStillCountedByMetrics(t *testing.T) {
 	})
 	admin := NewAdmin([]Registrar{metrics.NewHandler(m)})
 
-	if rec := call(t, engine, "/api/v1/thing/ping", ""); rec.Code != http.StatusTooManyRequests {
+	if rec := call(t, engine, ""); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusTooManyRequests)
 	}
 
@@ -196,7 +196,7 @@ func TestTheLimiterIsMountedAfterTheAuthMiddleware(t *testing.T) {
 		RateLimit: limitOptions(l),
 	})
 
-	if rec := call(t, engine, "/api/v1/thing/ping", ""); rec.Code != http.StatusUnauthorized {
+	if rec := call(t, engine, ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
 

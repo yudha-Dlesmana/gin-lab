@@ -126,12 +126,10 @@ func (s *jwksServer) requests() int {
 	return s.hits
 }
 
-func newVerifier(t *testing.T, url string, algorithms ...string) *Verifier {
+func newVerifier(t *testing.T, url string) *Verifier {
 	t.Helper()
 
-	if len(algorithms) == 0 {
-		algorithms = []string{"RS256"}
-	}
+	algorithms := []string{"RS256"}
 
 	v, err := New(config.AuthConfig{
 		Enabled:    true,

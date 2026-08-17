@@ -27,18 +27,12 @@ func (s stubVerifier) Verify(context.Context, string) (string, error) {
 	return s.sub, s.err
 }
 
-func exemptSwaggerAndRoot(c *gin.Context) bool {
-	p := c.Request.URL.Path
-
-	return p == "/" || strings.HasPrefix(p, "/swagger")
-}
-
-func guardedEngine(t *testing.T, v stubVerifier, m *metrics.Metrics, env string) *gin.Engine {
+func guardedEngine(t *testing.T, v stubVerifier, m *metrics.Metrics) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	return newEngine(Options{
-		Config:  config.AppConfig{Env: env, Name: "gin-boilerplate"},
+		Config:  config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:     []Registrar{fakeModule{prefix: "/thing"}},
 		Metrics: m,
 		Auth:    v,
@@ -56,10 +50,13 @@ func useLogs(t *testing.T) *captureLogs {
 	return logs
 }
 
-func call(t *testing.T, h http.Handler, path, token string) *httptest.ResponseRecorder {
+// guardedPath is the only route fakeModule registers.
+const guardedPath = "/api/v1/thing/ping"
+
+func call(t *testing.T, h http.Handler, token string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req := httptest.NewRequest(http.MethodGet, guardedPath, nil)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -89,9 +86,9 @@ func envelopeCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 func TestAGuardedRouteRejectsARequestWithNoToken(t *testing.T) {
 	silenceLogs(t)
 
-	engine := guardedEngine(t, stubVerifier{sub: "user-42"}, nil, "production")
+	engine := guardedEngine(t, stubVerifier{sub: "user-42"}, nil)
 
-	rec := call(t, engine, "/api/v1/thing/ping", "")
+	rec := call(t, engine, "")
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("GET /api/v1/thing/ping = %d, want %d", rec.Code, http.StatusUnauthorized)
@@ -104,9 +101,9 @@ func TestAGuardedRouteRejectsARequestWithNoToken(t *testing.T) {
 func TestARejectedRequestStillReachesTheAccessLog(t *testing.T) {
 	logs := useLogs(t)
 
-	engine := guardedEngine(t, stubVerifier{err: errors.New("token is expired")}, nil, "production")
+	engine := guardedEngine(t, stubVerifier{err: errors.New("token is expired")}, nil)
 
-	rec := call(t, engine, "/api/v1/thing/ping", "abc.def.ghi")
+	rec := call(t, engine, "abc.def.ghi")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
@@ -131,10 +128,10 @@ func TestARejectedRequestIsStillCountedByMetrics(t *testing.T) {
 	silenceLogs(t)
 
 	m := metrics.New()
-	engine := guardedEngine(t, stubVerifier{err: errors.New("token is expired")}, m, "production")
+	engine := guardedEngine(t, stubVerifier{err: errors.New("token is expired")}, m)
 	admin := NewAdmin([]Registrar{metrics.NewHandler(m)})
 
-	if rec := call(t, engine, "/api/v1/thing/ping", "abc.def.ghi"); rec.Code != http.StatusUnauthorized {
+	if rec := call(t, engine, "abc.def.ghi"); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
 	}
 
@@ -152,9 +149,9 @@ func TestARejectedRequestIsStillCountedByMetrics(t *testing.T) {
 func TestTheSubjectReachesTheAccessLog(t *testing.T) {
 	logs := useLogs(t)
 
-	engine := guardedEngine(t, stubVerifier{sub: "user-42"}, nil, "production")
+	engine := guardedEngine(t, stubVerifier{sub: "user-42"}, nil)
 
-	if rec := call(t, engine, "/api/v1/thing/ping", "abc.def.ghi"); rec.Code != http.StatusOK {
+	if rec := call(t, engine, "abc.def.ghi"); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 
@@ -171,7 +168,7 @@ func TestAnAnonymousRequestLogsNoSubjectField(t *testing.T) {
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})
 
-	if rec := call(t, engine, "/api/v1/thing/ping", ""); rec.Code != http.StatusOK {
+	if rec := call(t, engine, ""); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 

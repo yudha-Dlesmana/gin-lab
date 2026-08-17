@@ -242,8 +242,8 @@ func startJWKS(t *testing.T) (string, *rsa.PrivateKey) {
 			"use": "sig",
 			"alg": "RS256",
 			"kid": "integration",
-			"n":   base64.RawURLEncoding.EncodeToString(key.PublicKey.N.Bytes()),
-			"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.PublicKey.E)).Bytes()),
+			"n":   base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+			"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
 		}},
 	})
 	if err != nil {
