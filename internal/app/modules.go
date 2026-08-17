@@ -2,6 +2,10 @@ package app
 
 import (
 	"fmt"
+	"time"
+
+	"github.com/go-redis/redis_rate/v10"
+
 	"gin-boilerplate/internal/auth"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/example"
@@ -11,9 +15,6 @@ import (
 	"gin-boilerplate/internal/httpclient"
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/profiling"
-	"time"
-
-	"github.com/go-redis/redis_rate/v10"
 )
 
 type modules struct {
