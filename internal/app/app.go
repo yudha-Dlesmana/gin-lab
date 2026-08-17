@@ -58,14 +58,18 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	a.health = mod.health
 	a.drainDelay = cfg.Shutdown.DrainDelay
 
-	handler := router.New(router.Options{
-		Config:    cfg.App,
-		API:       mod.api,
-		Metrics:   mod.metrics,
-		Auth:      mod.auth,
-		RateLimit: mod.ratelimit,
-		Tracing:   cfg.Tracing.Enabled,
+	handler, err := router.New(router.Options{
+		Config:         cfg.App,
+		API:            mod.api,
+		Metrics:        mod.metrics,
+		Auth:           mod.auth,
+		RateLimit:      mod.ratelimit,
+		TrustedProxies: cfg.Http.TrustedProxies,
+		Tracing:        cfg.Tracing.Enabled,
 	}, cfg.Http.HandlerTimeout, cfg.Http.MaxBodyBytes)
+	if err != nil {
+		return nil, a.abort(fmt.Errorf("setup router: %w", err))
+	}
 
 	adminHandler := router.NewAdmin(mod.admin)
 

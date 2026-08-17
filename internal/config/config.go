@@ -48,6 +48,7 @@ type HttpConfig struct {
 	IdleTimeout       time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT" validate:"required,gtedur=1s"`
 	MaxHeaderBytes    int           `mapstructure:"HTTP_MAX_HEADER_BYTES" validate:"required,gte=4096"`
 	MaxBodyBytes      int64         `mapstructure:"HTTP_MAX_BODY_BYTES" validate:"required,gte=1024"`
+	TrustedProxies    []string      `mapstructure:"TRUSTED_PROXIES" validate:"omitempty,dive,cidr,ne=0.0.0.0/0,ne=::/0"`
 }
 type OutboundConfig struct {
 	Timeout         time.Duration `mapstructure:"OUTBOUND_TIMEOUT" validate:"required,gtedur=100ms"`
@@ -251,6 +252,7 @@ func Load(version string) (Config, error) {
 			IdleTimeout:       vi.GetDuration("HTTP_IDLE_TIMEOUT"),
 			MaxHeaderBytes:    vi.GetInt("HTTP_MAX_HEADER_BYTES"),
 			MaxBodyBytes:      vi.GetInt64("HTTP_MAX_BODY_BYTES"),
+			TrustedProxies:    vi.GetStringSlice("TRUSTED_PROXIES"),
 		},
 		Outbound: OutboundConfig{
 			Timeout:         vi.GetDuration("OUTBOUND_TIMEOUT"),

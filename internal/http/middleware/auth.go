@@ -6,6 +6,7 @@ import (
 	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/http/reqctx"
 	"gin-boilerplate/internal/http/response"
+	"log/slog"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -44,6 +45,11 @@ func Auth(v Verifier, skip func(c *gin.Context) bool) gin.HandlerFunc {
 
 				return
 			}
+
+			slog.DebugContext(ctx, "token rejected",
+				slog.String("route", c.FullPath()),
+				slog.String("error", err.Error()),
+			)
 			response.Error(c, apperror.Unauthorized("the token is not valid"))
 
 			return

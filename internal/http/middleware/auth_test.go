@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -281,5 +282,77 @@ func TestBearerParsing(t *testing.T) {
 				t.Errorf("token = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestAuthLogsTheRejectionReasonServerSide(t *testing.T) {
+	logs := useCapture(t)
+
+	v := &fakeVerifier{err: errors.New(`token has invalid issuer: want "https://idp/", got "https://idp"`)}
+
+	if rec, _ := serveAuth(t, v, nil, privateRequest("Bearer abc.def.ghi")); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+
+	debug := messagesOf(logs, slog.LevelDebug)
+	if len(debug) != 1 {
+		t.Fatalf("debug lines = %d, want 1: with the reason kept out of the response, the log is "+
+			"the only place a trailing slash in AUTH_ISSUER can be seen", len(debug))
+	}
+
+	var reason, route string
+	for i := range logs.records {
+		if logs.records[i].Level != slog.LevelDebug {
+			continue
+		}
+		logs.records[i].Attrs(func(a slog.Attr) bool {
+			switch a.Key {
+			case "error":
+				reason = a.Value.String()
+			case "route":
+				route = a.Value.String()
+			}
+
+			return true
+		})
+	}
+
+	if !strings.Contains(reason, "invalid issuer") {
+		t.Errorf("logged error = %q, want the verifier's own reason", reason)
+	}
+	if route != "/api/v1/things" {
+		t.Errorf("logged route = %q, want %q", route, "/api/v1/things")
+	}
+}
+
+func TestAuthLogsTheReasonBelowInfo(t *testing.T) {
+	logs := useCapture(t)
+
+	v := &fakeVerifier{err: errors.New("token is expired")}
+
+	for range 5 {
+		serveAuth(t, v, nil, privateRequest("Bearer abc.def.ghi"))
+	}
+
+	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelWarn, slog.LevelError} {
+		if got := messagesOf(logs, level); len(got) != 0 {
+			t.Errorf("%v lines = %v: a token-scanning attack would write one per request, which "+
+				"costs money and buries the signal it is mixed with", level, got)
+		}
+	}
+}
+
+func TestAuthDoesNotLogTheReasonTwiceWhenTheProviderIsDown(t *testing.T) {
+	logs := useCapture(t)
+
+	v := &fakeVerifier{err: apperror.Unavailable("identity provider unavailable", errors.New("dial tcp: refused"))}
+
+	if rec, _ := serveAuth(t, v, nil, privateRequest("Bearer abc.def.ghi")); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+	}
+
+	if got := messagesOf(logs, slog.LevelDebug); len(got) != 0 {
+		t.Errorf("debug lines = %v: response.Error already logs a 5xx at Error level, so one "+
+			"outage would be reported twice at two different levels", got)
 	}
 }

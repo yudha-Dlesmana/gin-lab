@@ -110,7 +110,7 @@ func TestPublicRoutesRejectsAnEntryWithNoMethod(t *testing.T) {
 func TestSkipAuthMatchesTheMethodAsWellAsThePath(t *testing.T) {
 	silenceLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{publicModule{}},
 		Auth:   stubVerifier{sub: "user-42"},
@@ -142,7 +142,7 @@ func TestSkipAuthMatchesTheMethodAsWellAsThePath(t *testing.T) {
 func TestAnUnmatchedRouteIsNeverPublic(t *testing.T) {
 	silenceLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{publicModule{}},
 		Auth:   stubVerifier{sub: "user-42"},
@@ -157,7 +157,7 @@ func TestAnUnmatchedRouteIsNeverPublic(t *testing.T) {
 func TestATraversalCannotImpersonateAPublicRoute(t *testing.T) {
 	silenceLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{publicModule{}},
 		Auth:   stubVerifier{sub: "user-42"},
@@ -178,7 +178,7 @@ func TestADeclaredPublicRouteThatDoesNotExistStopsStartup(t *testing.T) {
 	silenceLogs(t)
 
 	msg := panicOf(t, func() {
-		newEngine(Options{
+		mustEngine(t, Options{
 			Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 			API:    []Registrar{typoModule{}},
 			Auth:   stubVerifier{sub: "user-42"},
@@ -195,7 +195,7 @@ func TestADeclaredPublicRouteThatDoesNotExistStopsStartup(t *testing.T) {
 func TestPublicRoutesChangeNothingWhenAuthIsOff(t *testing.T) {
 	silenceLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{publicModule{}},
 	})
@@ -215,7 +215,7 @@ func TestAPublicRouteIsStillRateLimited(t *testing.T) {
 	silenceLogs(t)
 
 	l := &stubLimiter{allowed: 1}
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config:    config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:       []Registrar{publicModule{}},
 		Auth:      stubVerifier{sub: "user-42"},
@@ -239,7 +239,7 @@ func TestAPublicRouteIsStillRateLimited(t *testing.T) {
 func TestAPublicRouteLogsNoSubjectEvenWithAToken(t *testing.T) {
 	logs := useLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{publicModule{}},
 		Auth:   stubVerifier{sub: "user-42"},

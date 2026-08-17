@@ -347,3 +347,73 @@ func TestLoadRejectsNegativeProfilingRates(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadAcceptsTrustedProxyRanges(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8 192.168.0.0/16")
+
+	cfg, err := Load("test")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	want := []string{"10.0.0.0/8", "192.168.0.0/16"}
+	if len(cfg.Http.TrustedProxies) != len(want) {
+		t.Fatalf("TrustedProxies = %v, want %v: the value is split on whitespace, not on commas",
+			cfg.Http.TrustedProxies, want)
+	}
+	for i, entry := range want {
+		if cfg.Http.TrustedProxies[i] != entry {
+			t.Errorf("TrustedProxies[%d] = %q, want %q", i, cfg.Http.TrustedProxies[i], entry)
+		}
+	}
+}
+
+func TestLoadLeavesTrustedProxiesEmpty(t *testing.T) {
+	setRequiredEnv(t)
+
+	cfg, err := Load("test")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if len(cfg.Http.TrustedProxies) != 0 {
+		t.Errorf("TrustedProxies = %v, want empty: a default here would trust something nobody "+
+			"asked to trust", cfg.Http.TrustedProxies)
+	}
+}
+
+func TestLoadRejectsAMalformedTrustedProxy(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8 not-a-cidr")
+
+	if _, err := Load("test"); err == nil {
+		t.Error("a malformed range was accepted: gin keeps the entries it managed to parse, so " +
+			"the pod would trust half of what the ConfigMap says and report nothing")
+	}
+}
+
+func TestLoadRejectsABareAddressWithoutAMask(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("TRUSTED_PROXIES", "10.0.0.9")
+
+	if _, err := Load("test"); err == nil {
+		t.Error("a bare address was accepted: gin would widen it to /32 on its own, but then the " +
+			"file no longer says what is trusted, and two spellings of one thing drift apart")
+	}
+}
+
+func TestLoadRejectsTrustingEveryAddress(t *testing.T) {
+	for _, everything := range []string{"0.0.0.0/0", "::/0", "10.0.0.0/8 0.0.0.0/0"} {
+		t.Run(everything, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("TRUSTED_PROXIES", everything)
+
+			if _, err := Load("test"); err == nil {
+				t.Errorf("%q was accepted: it trusts X-Forwarded-For from anyone, which is the "+
+					"same as having no rate limit and no client address at all. Gin warns about "+
+					"this only from engine.Run, which this service never calls", everything)
+			}
+		})
+	}
+}

@@ -31,7 +31,7 @@ func guardedEngine(t *testing.T, v stubVerifier, m *metrics.Metrics) *gin.Engine
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	return newEngine(Options{
+	return mustEngine(t, Options{
 		Config:  config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:     []Registrar{fakeModule{prefix: "/thing"}},
 		Metrics: m,
@@ -163,7 +163,7 @@ func TestTheSubjectReachesTheAccessLog(t *testing.T) {
 func TestAnAnonymousRequestLogsNoSubjectField(t *testing.T) {
 	logs := useLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})
@@ -180,7 +180,7 @@ func TestAnAnonymousRequestLogsNoSubjectField(t *testing.T) {
 func TestWithoutAVerifierEveryRouteBehavesAsBefore(t *testing.T) {
 	silenceLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})
@@ -199,7 +199,7 @@ func TestWithoutAVerifierEveryRouteBehavesAsBefore(t *testing.T) {
 func TestTheExemptPathsAreNotGuarded(t *testing.T) {
 	silenceLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "development", Name: "gin-boilerplate"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 		Auth:   stubVerifier{err: errors.New("token is expired")},

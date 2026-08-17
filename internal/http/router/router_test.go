@@ -52,6 +52,28 @@ func silenceLogs(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 }
 
+func mustHandler(t *testing.T, opts Options, handlerTimeout time.Duration, maxBodyBytes int64) http.Handler {
+	t.Helper()
+
+	h, err := New(opts, handlerTimeout, maxBodyBytes)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	return h
+}
+
+func mustEngine(t *testing.T, opts Options) *gin.Engine {
+	t.Helper()
+
+	engine, err := newEngine(opts)
+	if err != nil {
+		t.Fatalf("newEngine: %v", err)
+	}
+
+	return engine
+}
+
 func statusFor(t *testing.T, h http.Handler, path string) int {
 	t.Helper()
 
@@ -65,7 +87,7 @@ func TestModulesMountUnderTheAPIBasePath(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})
@@ -123,7 +145,7 @@ type apiWire struct {
 func postThrough(t *testing.T, path, contentType string, body io.Reader) apiWire {
 	t.Helper()
 
-	srv := httptest.NewServer(New(Options{
+	srv := httptest.NewServer(mustHandler(t, Options{
 		Config: config.AppConfig{Env: "production"},
 		API:    []Registrar{bindingModule{}},
 	}, time.Minute, testBodyLimit))
@@ -255,7 +277,7 @@ func TestMultipartMemoryIsCappedBelowGinsDefault(t *testing.T) {
 
 	const ginDefault = 32 << 20
 
-	got := newEngine(Options{Config: config.AppConfig{Env: "production"}}).MaxMultipartMemory
+	got := mustEngine(t, Options{Config: config.AppConfig{Env: "production"}}).MaxMultipartMemory
 	if got != maxMultipartMemory {
 		t.Errorf("MaxMultipartMemory = %d, want %d: dropping the assignment restores gin's %d "+
 			"default, so every concurrent upload holds that much in RAM before spilling to disk",
@@ -286,7 +308,7 @@ func TestNewBoundsTheRequestAtTheHandlerTimeout(t *testing.T) {
 		maxbytes = 8388608
 	)
 
-	srv := httptest.NewServer(New(Options{
+	srv := httptest.NewServer(mustHandler(t, Options{
 		Config: config.AppConfig{Env: "production"},
 		API:    []Registrar{slowModule{hold: hold}},
 	}, timeout, maxbytes))
@@ -338,7 +360,7 @@ func TestDuplicatePrefixPanics(t *testing.T) {
 		}
 	}()
 
-	newEngine(Options{
+	mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production"},
 		API: []Registrar{
 			fakeModule{prefix: "/dup"},
@@ -351,11 +373,11 @@ func TestSwaggerOnlyInDevelopment(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
 
-	prod := newEngine(Options{Config: config.AppConfig{Env: "production"}})
+	prod := mustEngine(t, Options{Config: config.AppConfig{Env: "production"}})
 	if got := statusFor(t, prod, "/swagger/index.html"); got != http.StatusNotFound {
 		t.Errorf("swagger reachable in production: status %d, want %d", got, http.StatusNotFound)
 	}
-	dev := newEngine(Options{Config: config.AppConfig{Env: "development"}})
+	dev := mustEngine(t, Options{Config: config.AppConfig{Env: "development"}})
 	if got := statusFor(t, dev, "/swagger/index.html"); got == http.StatusNotFound {
 		t.Error("swagger is not served in development")
 	}
@@ -375,7 +397,7 @@ func TestAdminModulesStayOffThePublicEngine(t *testing.T) {
 		t.Errorf("admin engine: GET /health/ping = %d, want %d", got, http.StatusOK)
 	}
 
-	public := newEngine(Options{
+	public := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})
@@ -415,7 +437,7 @@ func TestPublicTrafficReachesTheRegistry(t *testing.T) {
 	silenceLogs(t)
 
 	m := metrics.New()
-	public := newEngine(Options{
+	public := mustEngine(t, Options{
 		Config:  config.AppConfig{Env: "production"},
 		API:     []Registrar{fakeModule{prefix: "/thing"}},
 		Metrics: m,
@@ -458,8 +480,8 @@ func TestTheRecorderReachesOnlyThePublicEngine(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
 
-	plain := newEngine(Options{Config: config.AppConfig{Env: "production"}})
-	instrumented := newEngine(Options{
+	plain := mustEngine(t, Options{Config: config.AppConfig{Env: "production"}})
+	instrumented := mustEngine(t, Options{
 		Config:  config.AppConfig{Env: "production"},
 		Metrics: metrics.New(),
 	})
@@ -477,7 +499,7 @@ func TestNilMetricsLeavesTheRouterUsable(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	silenceLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})
@@ -535,8 +557,10 @@ func traced(t *testing.T) (*tracetest.SpanRecorder, *captureLogs) {
 	return rec, logs
 }
 
-func tracedEngine(mods ...Registrar) *gin.Engine {
-	return newEngine(Options{
+func tracedEngine(t *testing.T, mods ...Registrar) *gin.Engine {
+	t.Helper()
+
+	return mustEngine(t, Options{
 		Config:  config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:     mods,
 		Tracing: true,
@@ -547,7 +571,7 @@ func TestTracedRequestJoinsTheAccessLogToItsSpan(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, logs := traced(t)
 
-	engine := tracedEngine(fakeModule{prefix: "/thing"})
+	engine := tracedEngine(t, fakeModule{prefix: "/thing"})
 	if got := statusFor(t, engine, "/api/v1/thing/ping"); got != http.StatusOK {
 		t.Fatalf("GET /api/v1/thing/ping = %d, want %d", got, http.StatusOK)
 	}
@@ -572,7 +596,7 @@ func TestInboundTraceparentReachesTheAccessLog(t *testing.T) {
 	rec, logs := traced(t)
 
 	const traceID = "0af7651916cd43dd8448eb211c80319c"
-	engine := tracedEngine(fakeModule{prefix: "/thing"})
+	engine := tracedEngine(t, fakeModule{prefix: "/thing"})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/thing/ping", nil)
 	req.Header.Set("traceparent", "00-"+traceID+"-b7ad6b7169203331-01")
@@ -594,7 +618,7 @@ func TestSpanNameIsTheRoutePatternNeverTheURL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, _ := traced(t)
 
-	engine := tracedEngine(fakeModule{prefix: "/thing"})
+	engine := tracedEngine(t, fakeModule{prefix: "/thing"})
 	statusFor(t, engine, "/api/v1/thing/ping")
 	statusFor(t, engine, "/aaa1")
 	statusFor(t, engine, "/aaa2")
@@ -620,7 +644,7 @@ func TestRecoveredPanicMarksTheSpanAsError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, _ := traced(t)
 
-	engine := tracedEngine(panickingModule{})
+	engine := tracedEngine(t, panickingModule{})
 	if got := statusFor(t, engine, "/api/v1/boom/ping"); got != http.StatusInternalServerError {
 		t.Fatalf("GET /api/v1/boom/ping = %d, want %d", got, http.StatusInternalServerError)
 	}
@@ -652,7 +676,7 @@ func TestTracingDisabledProducesNoSpanAndNoTraceID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, logs := traced(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})

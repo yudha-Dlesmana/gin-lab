@@ -47,7 +47,7 @@ func TestTheLimiterKeysOnTheSubjectWhenAuthRunsFirst(t *testing.T) {
 	silenceLogs(t)
 
 	l := &stubLimiter{allowed: 1}
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config:    config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:       []Registrar{fakeModule{prefix: "/thing"}},
 		Auth:      stubVerifier{sub: "user-42"},
@@ -72,7 +72,7 @@ func TestTheLimiterFallsBackToTheAddressWhenNoAuthRuns(t *testing.T) {
 	silenceLogs(t)
 
 	l := &stubLimiter{allowed: 1}
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config:    config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:       []Registrar{fakeModule{prefix: "/thing"}},
 		RateLimit: limitOptions(l),
@@ -91,7 +91,7 @@ func TestARejectedRequestNeverReachesTheRoute(t *testing.T) {
 	silenceLogs(t)
 
 	l := &stubLimiter{allowed: 0}
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config:    config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:       []Registrar{fakeModule{prefix: "/thing"}},
 		RateLimit: limitOptions(l),
@@ -114,7 +114,7 @@ func TestALimitedRequestStillReachesTheAccessLog(t *testing.T) {
 	logs := useLogs(t)
 
 	l := &stubLimiter{allowed: 0}
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config:    config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:       []Registrar{fakeModule{prefix: "/thing"}},
 		RateLimit: limitOptions(l),
@@ -139,7 +139,7 @@ func TestALimitedRequestIsStillCountedByMetrics(t *testing.T) {
 
 	m := metrics.New()
 	l := &stubLimiter{allowed: 0}
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config:    config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:       []Registrar{fakeModule{prefix: "/thing"}},
 		Metrics:   m,
@@ -160,7 +160,7 @@ func TestALimitedRequestIsStillCountedByMetrics(t *testing.T) {
 func TestWithoutALimiterEveryRouteBehavesAsBefore(t *testing.T) {
 	silenceLogs(t)
 
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
 	})
@@ -189,7 +189,7 @@ func TestTheLimiterIsMountedAfterTheAuthMiddleware(t *testing.T) {
 	silenceLogs(t)
 
 	l := &stubLimiter{allowed: 1}
-	engine := newEngine(Options{
+	engine := mustEngine(t, Options{
 		Config:    config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:       []Registrar{fakeModule{prefix: "/thing"}},
 		Auth:      stubVerifier{sub: "user-42"},
