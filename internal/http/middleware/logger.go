@@ -32,6 +32,9 @@ func Logger() gin.HandlerFunc {
 				slog.String("latency", time.Since(start).String()),
 				slog.String("ip", gctx.ClientIP()),
 			}
+			if sub := reqctx.Subject(ctx); sub != "" {
+				attrs = append(attrs, slog.String("sub", sub))
+			}
 			if query != "" {
 				attrs = append(attrs, slog.String("query", query))
 			}

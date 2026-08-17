@@ -1,0 +1,79 @@
+package middleware
+
+import (
+	"context"
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/http/reqctx"
+	"gin-boilerplate/internal/http/response"
+	"log/slog"
+	"math"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis_rate/v10"
+)
+
+type Limiter interface {
+	Allow(ctx context.Context, key string, limit redis_rate.Limit) (*redis_rate.Result, error)
+}
+
+type KeyFunc func(c *gin.Context) string
+
+type RateLimitOptions struct {
+	Limiter Limiter
+	Limit   redis_rate.Limit
+	Key     KeyFunc
+}
+
+func SubjectOrIP(namespace string) KeyFunc {
+	return func(c *gin.Context) string {
+		if sub := reqctx.Subject(c.Request.Context()); sub != "" {
+			return namespace + ":sub:" + sub
+		}
+		return namespace + ":ip:" + c.ClientIP()
+	}
+}
+
+func RateLimit(o RateLimitOptions) gin.HandlerFunc {
+	var degraded atomic.Bool
+
+	return func(c *gin.Context) {
+		ctx := c.Request.Context()
+
+		res, err := o.Limiter.Allow(ctx, o.Key(c), o.Limit)
+		if err != nil {
+			if !degraded.Swap(true) {
+				slog.WarnContext(ctx, "rate limiter unavailable, failing open",
+					slog.String("error", err.Error()))
+			}
+			c.Next()
+
+			return
+		}
+		if degraded.Swap(false) {
+			slog.InfoContext(ctx, "rate limiter recovered")
+		}
+
+		c.Header("RateLimit-Limit", strconv.Itoa(o.Limit.Rate))
+		c.Header("RateLimit-Remaining", strconv.Itoa(res.Remaining))
+		c.Header("RateLimit-Reset", strconv.Itoa(ceilSeconds(res.ResetAfter)))
+
+		if res.Allowed > 0 {
+			c.Next()
+
+			return
+		}
+
+		c.Header("Retry-After", strconv.Itoa(max(1, ceilSeconds(res.RetryAfter))))
+		response.Error(c, apperror.RateLimited("too many requests"))
+	}
+}
+
+func ceilSeconds(d time.Duration) int {
+	if d <= 0 {
+		return 0
+	}
+	return int(math.Ceil(d.Seconds()))
+}

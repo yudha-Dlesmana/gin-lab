@@ -51,15 +51,20 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, a.abort(err)
 	}
 
-	mod := a.buildModules(conns, cfg)
+	mod, err := a.buildModules(conns, cfg)
+	if err != nil {
+		return nil, a.abort(err)
+	}
 	a.health = mod.health
 	a.drainDelay = cfg.Shutdown.DrainDelay
 
 	handler := router.New(router.Options{
-		Config:  cfg.App,
-		API:     mod.api,
-		Metrics: mod.metrics,
-		Tracing: cfg.Tracing.Enabled,
+		Config:    cfg.App,
+		API:       mod.api,
+		Metrics:   mod.metrics,
+		Auth:      mod.auth,
+		RateLimit: mod.ratelimit,
+		Tracing:   cfg.Tracing.Enabled,
 	}, cfg.Http.HandlerTimeout, cfg.Http.MaxBodyBytes)
 
 	adminHandler := router.NewAdmin(mod.admin)

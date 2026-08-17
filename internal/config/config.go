@@ -21,6 +21,8 @@ type Config struct {
 	App        AppConfig
 	Http       HttpConfig
 	Outbound   OutboundConfig
+	Auth       AuthConfig
+	RateLimit  RateLimitConfig
 	Downstream DownstreamConfig
 	Shutdown   ShutdownConfig
 	Tracing    TracingConfig
@@ -53,6 +55,18 @@ type OutboundConfig struct {
 	RetryBaseDelay  time.Duration `mapstructure:"OUTBOUND_RETRY_BASE_DELAY" validate:"required,gtedur=10ms"`
 	BreakerFailures uint32        `mapstructure:"OUTBOUND_BREAKER_FAILURES" validate:"gte=1"`
 	BreakerReset    time.Duration `mapstructure:"OUTBOUND_BREAKER_RESET" validate:"required,gtedur=1s"`
+}
+type AuthConfig struct {
+	Enabled    bool     `mapstructure:"AUTH_ENABLED"`
+	JWKSURL    string   `mapstructure:"AUTH_JWKS_URL" validate:"required_if=Enabled true,omitempty,http_url"`
+	Issuer     string   `mapstructure:"AUTH_ISSUER" validate:"required_if=Enabled true"`
+	Audience   string   `mapstructure:"AUTH_AUDIENCE" validate:"required_if=Enabled true"`
+	Algorithms []string `mapstructure:"AUTH_ALGORITHMS" validate:"min=1,dive,oneof=RS256 RS384 RS512 ES256 ES384 ES512"`
+}
+type RateLimitConfig struct {
+	Enabled bool `mapstructure:"RATELIMIT_ENABLED"`
+	RPS     int  `mapstructure:"RATELIMIT_RPS" validate:"required_if=Enabled true,omitempty,gte=1"`
+	Burst   int  `mapstructure:"RATELIMIT_BURST" validate:"required_if=Enabled true,omitempty,gte=1"`
 }
 type DownstreamConfig struct {
 	ExampleURL string `mapstructure:"DOWNSTREAMS_EXAMPLE_URL" validate:"required,http_url"`
@@ -187,6 +201,11 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("OUTBOUND_BREAKER_FAILURES", "5")
 	vi.SetDefault("OUTBOUND_BREAKER_RESET", "30s")
 
+	vi.SetDefault("AUTH_ENABLED", false)
+	vi.SetDefault("AUTH_ALGORITHMS", "RS256")
+
+	vi.SetDefault("RATELIMIT_ENABLED", false)
+
 	vi.SetDefault("DOWNSTREAMS_EXAMPLE_URL", "http://localhost:4000/api/v1")
 
 	vi.SetDefault("SHUTDOWN_DRAIN_DELAY", "5s")
@@ -239,6 +258,18 @@ func Load(version string) (Config, error) {
 			RetryBaseDelay:  vi.GetDuration("OUTBOUND_RETRY_BASE_DELAY"),
 			BreakerFailures: vi.GetUint32("OUTBOUND_BREAKER_FAILURES"),
 			BreakerReset:    vi.GetDuration("OUTBOUND_BREAKER_RESET"),
+		},
+		Auth: AuthConfig{
+			Enabled:    vi.GetBool("AUTH_ENABLED"),
+			JWKSURL:    vi.GetString("AUTH_JWKS_URL"),
+			Issuer:     vi.GetString("AUTH_ISSUER"),
+			Audience:   vi.GetString("AUTH_AUDIENCE"),
+			Algorithms: vi.GetStringSlice("AUTH_ALGORITHMS"),
+		},
+		RateLimit: RateLimitConfig{
+			Enabled: vi.GetBool("RATELIMIT_ENABLED"),
+			RPS:     vi.GetInt("RATELIMIT_RPS"),
+			Burst:   vi.GetInt("RATELIMIT_BURST"),
 		},
 		Downstream: DownstreamConfig{
 			ExampleURL: vi.GetString("DOWNSTREAMS_EXAMPLE_URL"),

@@ -1,9 +1,16 @@
 package app
 
 import (
+	"fmt"
+	"time"
+
+	"github.com/go-redis/redis_rate/v10"
+
+	"gin-boilerplate/internal/auth"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/example"
 	"gin-boilerplate/internal/health"
+	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/router"
 	"gin-boilerplate/internal/httpclient"
 	"gin-boilerplate/internal/metrics"
@@ -11,18 +18,45 @@ import (
 )
 
 type modules struct {
-	admin   []router.Registrar
-	api     []router.Registrar
-	health  *health.Service
-	metrics *metrics.Metrics
+	admin     []router.Registrar
+	api       []router.Registrar
+	health    *health.Service
+	metrics   *metrics.Metrics
+	auth      middleware.Verifier
+	ratelimit *middleware.RateLimitOptions
 }
 
-func (a *App) buildModules(c *connections, cfg config.Config) modules {
-	healthSvc := health.NewService(
+func (a *App) buildModules(c *connections, cfg config.Config) (modules, error) {
+	checkers := []health.Checker{
 		health.NewPostgresChecker(c.sql),
 		health.NewRedisChecker(c.redis),
 		health.NewMinioChecker(c.minio, cfg.Minio.Bucket),
-	)
+	}
+
+	var verifier middleware.Verifier
+	if cfg.Auth.Enabled {
+		v, err := auth.New(cfg.Auth)
+		if err != nil {
+			return modules{}, fmt.Errorf("setup auth: %w", err)
+		}
+		a.closers = append(a.closers, v.Close)
+		checkers = append(checkers, v)
+		verifier = v
+	}
+	var limiter *middleware.RateLimitOptions
+	if cfg.RateLimit.Enabled {
+		limiter = &middleware.RateLimitOptions{
+			Limiter: redis_rate.NewLimiter(c.redis),
+			Limit: redis_rate.Limit{
+				Rate:   cfg.RateLimit.RPS,
+				Burst:  cfg.RateLimit.Burst,
+				Period: time.Second,
+			},
+			Key: middleware.SubjectOrIP(cfg.App.Name),
+		}
+	}
+
+	healthSvc := health.NewService(checkers...)
 	metricSvc := metrics.New()
 	profiling.Apply(cfg.Profiling)
 
@@ -45,7 +79,9 @@ func (a *App) buildModules(c *connections, cfg config.Config) modules {
 		api: []router.Registrar{
 			example.NewHandler(exampleSvc),
 		},
-		health:  healthSvc,
-		metrics: metricSvc,
-	}
+		health:    healthSvc,
+		metrics:   metricSvc,
+		auth:      verifier,
+		ratelimit: limiter,
+	}, nil
 }
