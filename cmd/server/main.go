@@ -28,7 +28,10 @@ var version = "dev"
 // @description					...
 // @host						localhost:4000
 // @BasePath					/
-// @securityDefinitions
+// @securityDefinitions.apikey	BearerAuth
+// @in							header
+// @name						Authorization
+// @description					JWT bearer token. Paste "Bearer <token>".
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if err := runMigrate(); err != nil {

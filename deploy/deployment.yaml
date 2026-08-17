@@ -15,6 +15,7 @@ spec:
         app: gin-boilerplate
     spec:
       terminationGracePeriodSeconds: 45
+      automountServiceAccountToken: False
       imagePullSecrets:
         - name: ghcr
       securityContext:

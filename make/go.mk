@@ -1,4 +1,4 @@
-.PHONY: check test test-race lint tidy
+.PHONY: check test test-race test-integration lint tidy
 
 check:				## Compile + static analysis
 					go build ./...

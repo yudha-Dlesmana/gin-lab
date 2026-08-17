@@ -27,6 +27,7 @@ func NewHandler(svc *Service) *Handler {
 // @Produce		json
 // @Param		request	body		CreateRequest	true	"payload"
 // @Success		201		{object}	Response
+// @Security 	BearerAuth
 // @Router		/api/v1/examples [post]
 func (h *Handler) Create(c *gin.Context) {
 	var req CreateRequest
@@ -85,6 +86,7 @@ func (h *Handler) Get(c *gin.Context) {
 // @Param		id		path		string			true	"example id"
 // @Param		request	body		UpdateRequest	true	"payload"
 // @Success		200		{object}	Response
+// @Security 	BearerAuth
 // @Router		/api/v1/examples/{id} [put]
 func (h *Handler) Update(c *gin.Context) {
 	var req UpdateRequest
@@ -106,6 +108,7 @@ func (h *Handler) Update(c *gin.Context) {
 // @Tags		examples
 // @Param		id	path	string	true	"example id"
 // @Success		204
+// @Security 	BearerAuth
 // @Router		/api/v1/examples/{id} [delete]
 func (h *Handler) Delete(c *gin.Context) {
 	if err := h.svc.Delete(c.Request.Context(), c.Param("id")); err != nil {
@@ -123,6 +126,7 @@ func (h *Handler) Delete(c *gin.Context) {
 // @Param		id		path		string	true	"example id"
 // @Param		avatar	formData	file	true	"image, at most 2 MiB"
 // @Success		200		{object}	Response
+// @Security 	BearerAuth
 // @Router		/api/v1/examples/{id}/ava [put]
 func (h *Handler) SetAva(c *gin.Context) {
 	fh, err := c.FormFile("avatar")

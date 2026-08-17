@@ -80,6 +80,8 @@ paths:
           description: Created
           schema:
             $ref: '#/definitions/example.Response'
+      security:
+      - BearerAuth: []
       summary: Create an example
       tags:
       - examples
@@ -94,6 +96,8 @@ paths:
       responses:
         "204":
           description: No Content
+      security:
+      - BearerAuth: []
       summary: Delete an example
       tags:
       - examples
@@ -136,6 +140,8 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/example.Response'
+      security:
+      - BearerAuth: []
       summary: Update an example
       tags:
       - examples
@@ -161,7 +167,15 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/example.Response'
+      security:
+      - BearerAuth: []
       summary: Upload an avatar
       tags:
       - examples
+securityDefinitions:
+  BearerAuth:
+    description: JWT bearer token. Paste "Bearer <token>".
+    in: header
+    name: Authorization
+    type: apiKey
 swagger: "2.0"

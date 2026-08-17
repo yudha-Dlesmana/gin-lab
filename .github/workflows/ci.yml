@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
-        with: 
+        with:
           go-version-file: go.mod
       - name: Test against throwaway containers
         run: |
@@ -47,14 +47,19 @@ jobs:
         with:
           version: v2.12.2
 
-      - name: Install swag
+      - name: Install swag and kubeconform
         run: |
           go install github.com/swaggo/swag/cmd/swag@v1.16.4
+          go install github.com/yannh/kubeconform/kubeconform@v0.8.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Check the docs match the annotations
         run: |
           make docs-check
+
+      - name: Validate the Kubernetes manifests
+        run: |
+          make manifests
 
       - uses: docker/setup-buildx-action@v4
 

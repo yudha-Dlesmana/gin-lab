@@ -1,0 +1,11 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gin-boilerplate
+  labels:
+    app: gin-boilerplate
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: gin-boilerplate

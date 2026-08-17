@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -37,8 +38,14 @@ type probeSpec struct {
 	} `yaml:"httpGet"`
 }
 
+type labelSelector struct {
+	MatchLabels map[string]string `yaml:"matchLabels"`
+}
+
 type deploymentFile struct {
 	Spec struct {
+		Replicas int           `yaml:"replicas"`
+		Selector labelSelector `yaml:"selector"`
 		Template struct {
 			Spec struct {
 				TerminationGracePeriodSeconds int `yaml:"terminationGracePeriodSeconds"`
@@ -62,6 +69,17 @@ type deploymentFile struct {
 				} `yaml:"containers"`
 			} `yaml:"spec"`
 		} `yaml:"template"`
+	} `yaml:"spec"`
+}
+
+// minAvailable and maxUnavailable are pointers: the API rejects both being set, and a plain int
+// cannot tell "absent" from 0. A percentage ("50%") fails to unmarshal into *int and surfaces as a
+// parse error naming the file, which is a fair trade for keeping this readable.
+type pdbFile struct {
+	Spec struct {
+		MinAvailable   *int          `yaml:"minAvailable"`
+		MaxUnavailable *int          `yaml:"maxUnavailable"`
+		Selector       labelSelector `yaml:"selector"`
 	} `yaml:"spec"`
 }
 
@@ -255,6 +273,87 @@ func TestTheMigrationInitContainerDoesNotStartTheServer(t *testing.T) {
 				"the HTTP server instead, the init container never exits, and the pod hangs in "+
 				"Init forever without ever reporting an error", init.Name, init.Command)
 		}
+	}
+}
+
+func disruptionBudget(t *testing.T) pdbFile {
+	t.Helper()
+
+	var pdb pdbFile
+	manifest(t, "pdb.yaml", &pdb)
+
+	return pdb
+}
+
+func TestThePDBSelectsTheDeploymentsPods(t *testing.T) {
+	want := podSpec(t).Spec.Selector.MatchLabels
+	got := disruptionBudget(t).Spec.Selector.MatchLabels
+
+	if len(want) == 0 {
+		t.Fatal("deployment.yaml has no spec.selector.matchLabels: nothing to compare against")
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("pdb.yaml selects %v, the Deployment selects %v: a PDB that matches no pod is not "+
+			"an error to Kubernetes — it is admitted, `kubectl get pdb` reports 0 expected pods, and "+
+			"a node drain evicts every replica at once. The failure looks exactly like having no PDB "+
+			"at all, which is why it survives a review", got, want)
+	}
+}
+
+func TestThePDBAllowsADrainToFinishAndStillKeepsAPodUp(t *testing.T) {
+	spec := disruptionBudget(t).Spec
+	replicas := podSpec(t).Spec.Replicas
+
+	switch {
+	case spec.MinAvailable != nil && spec.MaxUnavailable != nil:
+		t.Fatal("pdb.yaml sets both minAvailable and maxUnavailable: the API server rejects the " +
+			"object, so the first apply of this file fails")
+	case spec.MinAvailable == nil && spec.MaxUnavailable == nil:
+		t.Fatal("pdb.yaml sets neither minAvailable nor maxUnavailable: the object budgets nothing")
+	}
+
+	if spec.MaxUnavailable != nil {
+		if *spec.MaxUnavailable < 1 {
+			t.Errorf("maxUnavailable = %d: no voluntary eviction is ever permitted, so "+
+				"`kubectl drain` on either node blocks forever instead of failing — routine "+
+				"maintenance hangs and the cause is one line in this file",
+				*spec.MaxUnavailable)
+		}
+		if *spec.MaxUnavailable >= replicas {
+			t.Errorf("maxUnavailable = %d with replicas = %d: the budget permits every pod to go "+
+				"at once, which is the outage the PDB exists to prevent",
+				*spec.MaxUnavailable, replicas)
+		}
+
+		return
+	}
+
+	if *spec.MinAvailable < 1 {
+		t.Errorf("minAvailable = %d: the budget permits every pod to be evicted at once, which is "+
+			"the outage the PDB exists to prevent", *spec.MinAvailable)
+	}
+	if *spec.MinAvailable >= replicas {
+		t.Errorf("minAvailable = %d with replicas = %d: the budget can never be satisfied by "+
+			"evicting anything, so `kubectl drain` blocks forever rather than failing. Raising "+
+			"replicas without raising this is fine; raising this to meet replicas is the trap",
+			*spec.MinAvailable, replicas)
+	}
+}
+
+var configMapNullValue = regexp.MustCompile(`(?m)^\s{2,}([A-Z0-9_]+):[ \t]*(#.*)?$`)
+
+func TestNoConfigMapValueIsNull(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "deploy", "configmap.yaml"))
+	if err != nil {
+		t.Fatalf("read deploy/configmap.yaml: %v", err)
+	}
+
+	for _, m := range configMapNullValue.FindAllSubmatch(raw, -1) {
+		t.Errorf("configmap.yaml: %s has no value. The cluster stores that as \"\", so the file says "+
+			"one thing (nothing was decided yet) and the ConfigMap holds another — and viper reads an "+
+			"empty variable as unset, so the code's default applies. On a key whose default points at "+
+			"localhost, that is a service that starts, goes Ready, and quietly talks to nothing. "+
+			"Write \"\" where the empty value is the decision, and delete the key where it is not", m[1])
 	}
 }
 
