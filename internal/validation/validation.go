@@ -19,6 +19,12 @@ func New(tagName string) (*validator.Validate, ut.Translator, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := RegisterDuration(v, trans); err != nil {
+		return nil, nil, err
+	}
+	if err := RegisterHTTPURL(v, trans); err != nil {
+		return nil, nil, err
+	}
 	return v, trans, nil
 }
 
@@ -41,18 +47,28 @@ func Configure(v *validator.Validate, tagName string) (ut.Translator, error) {
 	if err := entrans.RegisterDefaultTranslations(v, trans); err != nil {
 		return nil, fmt.Errorf("register translations: %w", err)
 	}
-	if err := registerDuration(v, trans); err != nil {
-		return nil, err
-	}
-	if err := registerHTTPURL(v, trans); err != nil {
-		return nil, err
-	}
+
 	return trans, nil
 }
 
-var durationType = reflect.TypeFor[time.Duration]()
+func RegisterMessage(v *validator.Validate, trans ut.Translator, tag, template string) error {
+	register := func(t ut.Translator) error {
+		return t.Add(tag, template, true)
+	}
+	translate := func(t ut.Translator, fe validator.FieldError) string {
+		msg, err := t.T(fe.Tag(), fe.Field(), fe.Param())
+		if err != nil {
+			return fe.Error()
+		}
+		return msg
+	}
+	if err := v.RegisterTranslation(tag, trans, register, translate); err != nil {
+		return fmt.Errorf("register %s translation: %w", tag, err)
+	}
+	return nil
+}
 
-func registerDuration(v *validator.Validate, trans ut.Translator) error {
+func RegisterDuration(v *validator.Validate, trans ut.Translator) error {
 	bounds := []struct {
 		tag      string
 		template string
@@ -61,26 +77,18 @@ func registerDuration(v *validator.Validate, trans ut.Translator) error {
 		{"gtedur", "{0} must be {1} or greater", func(field, param time.Duration) bool { return field >= param }},
 		{"ltedur", "{0} must be {1} or less", func(field, param time.Duration) bool { return field <= param }},
 	}
-
 	for _, b := range bounds {
 		if err := v.RegisterValidation(b.tag, durationRule(b.tag, b.valid)); err != nil {
 			return fmt.Errorf("register %s: %w", b.tag, err)
 		}
-
-		register := func(t ut.Translator) error { return t.Add(b.tag, b.template, true) }
-		translate := func(t ut.Translator, fe validator.FieldError) string {
-			msg, err := t.T(fe.Tag(), fe.Field(), fe.Param())
-			if err != nil {
-				return fe.Error()
-			}
-			return msg
-		}
-		if err := v.RegisterTranslation(b.tag, trans, register, translate); err != nil {
-			return fmt.Errorf("register %s translation: %w", b.tag, err)
+		if err := RegisterMessage(v, trans, b.tag, b.template); err != nil {
+			return err
 		}
 	}
 	return nil
 }
+
+var durationType = reflect.TypeFor[time.Duration]()
 
 func durationRule(tag string, valid func(field, param time.Duration) bool) validator.Func {
 	return func(fl validator.FieldLevel) bool {
@@ -98,22 +106,6 @@ func durationRule(tag string, valid func(field, param time.Duration) bool) valid
 	}
 }
 
-func registerHTTPURL(v *validator.Validate, trans ut.Translator) error {
-	const tag = "http_url"
-
-	register := func(t ut.Translator) error {
-		return t.Add(tag, "{0} must be a URL with http or https scheme", true)
-	}
-	translate := func(t ut.Translator, fe validator.FieldError) string {
-		msg, err := t.T(fe.Tag(), fe.Field())
-		if err != nil {
-			return fe.Error()
-		}
-		return msg
-	}
-	if err := v.RegisterTranslation(tag, trans, register, translate); err != nil {
-		return fmt.Errorf("register %s translation: %w", tag, err)
-	}
-
-	return nil
+func RegisterHTTPURL(v *validator.Validate, trans ut.Translator) error {
+	return RegisterMessage(v, trans, "http_url", "{0} must be a URL with http or https scheme")
 }

@@ -268,3 +268,47 @@ func TestHTTPURLTranslatesMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigureDoesNotRegisterTheOptionalRules(t *testing.T) {
+	v := validator.New()
+	if _, err := Configure(v, "json"); err != nil {
+		t.Fatalf("Configure() error = %v", err)
+	}
+
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Error("v.Struct() did not panic: Configure registered gtedur by itself, which puts a " +
+				"config-only rule into every validator that calls it, including the one gin uses " +
+				"for request binding. Keep the optional rules opt-in")
+			return
+		}
+		if msg, ok := r.(string); !ok || !strings.Contains(msg, "gtedur") {
+			t.Errorf("recover() = %v, want a panic naming the undefined gtedur tag", r)
+		}
+	}()
+
+	_ = v.Struct(struct {
+		D time.Duration `json:"timeout" validate:"gtedur=1s"`
+	}{D: time.Millisecond})
+}
+
+func TestConfigureLeavesHTTPURLWithoutAMessage(t *testing.T) {
+	v := validator.New()
+	trans, err := Configure(v, "mapstructure")
+	if err != nil {
+		t.Fatalf("Configure() error = %v", err)
+	}
+
+	req := struct {
+		E string `mapstructure:"TRACING_ENDPOINT" validate:"http_url"`
+	}{E: "tempo:4318"}
+
+	msg := firstFieldError(t, v, req).Translate(trans)
+
+	if !strings.Contains(msg, "Key:") {
+		t.Errorf("message = %q, want the raw validator text. http_url is a rule baked into "+
+			"validator but carries no default English translation, so RegisterHTTPURL is the only "+
+			"thing standing between a caller and a message no user can read", msg)
+	}
+}

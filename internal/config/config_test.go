@@ -417,3 +417,41 @@ func TestLoadRejectsTrustingEveryAddress(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadRejectsAnOutboundBudgetThatOutlastsTheHandler(t *testing.T) {
+	tests := map[string]struct {
+		key   string
+		value string
+	}{
+		"per-attempt timeout raised":     {"OUTBOUND_TIMEOUT", "6s"},
+		"budget exactly at the handler":  {"OUTBOUND_TIMEOUT", "5900ms"},
+		"one attempt too many":           {"OUTBOUND_MAX_ATTEMPTS", "4"},
+		"backoff alone eats the headway": {"OUTBOUND_RETRY_BASE_DELAY", "2s"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv(tt.key, tt.value)
+
+			_, err := Load(version)
+			if err == nil {
+				t.Fatalf("Load() = nil for %s=%s: the retry budget outlives HTTP_HANDLER_TIMEOUT, so "+
+					"the caller gets a bare 504 while the real downstream error never reaches the "+
+					"response", tt.key, tt.value)
+			}
+			if !strings.Contains(err.Error(), "HTTP_HANDLER_TIMEOUT") {
+				t.Errorf("error = %q, want it to name the key the operator has to move", err)
+			}
+		})
+	}
+}
+
+func TestLoadAcceptsTheShippedOutboundBudget(t *testing.T) {
+	setRequiredEnv(t)
+
+	if _, err := Load(version); err != nil {
+		t.Fatalf("Load() error = %v: the defaults in this file must fit inside HTTP_HANDLER_TIMEOUT, "+
+			"or every fresh clone fails to boot", err)
+	}
+}

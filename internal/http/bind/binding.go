@@ -23,6 +23,12 @@ func Setup() error {
 	if err != nil {
 		return err
 	}
+	if err := validation.RegisterDuration(engine, t); err != nil {
+		return err
+	}
+	if err := validation.RegisterHTTPURL(engine, t); err != nil {
+		return err
+	}
 	trans = t
 
 	return nil

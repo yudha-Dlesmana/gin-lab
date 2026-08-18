@@ -171,6 +171,20 @@ func (c Config) validate(v *validator.Validate, trans ut.Translator) error {
 	return fmt.Errorf("\n%s", strings.Join(msgs, "\n"))
 }
 
+const tagOutboundBudget = "outboundbudget"
+
+func outboundBudgetFitsHandlerTimeout(sl validator.StructLevel) {
+	c := sl.Current().Interface().(Config)
+	worst := time.Duration(c.Outbound.MaxAttempts) * c.Outbound.Timeout
+	for i := 1; i < c.Outbound.MaxAttempts; i++ {
+		worst += c.Outbound.RetryBaseDelay << (i - 1)
+	}
+
+	if worst >= c.Http.HandlerTimeout {
+		sl.ReportError(c.Outbound.Timeout, "OUTBOUND_TIMEOUT", "Timeout", tagOutboundBudget, worst.String())
+	}
+}
+
 func Load(version string) (Config, error) {
 	vi := viper.New()
 
@@ -186,6 +200,12 @@ func Load(version string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	val.RegisterStructValidation(outboundBudgetFitsHandlerTimeout, Config{})
+	if err := validation.RegisterMessage(val, trans, tagOutboundBudget,
+		"{0}: worst-case outbound budget({1}) must be less than HTTP_HANDLER_TIMEOUT"); err != nil {
+		return Config{}, err
+	}
+
 	vi.SetDefault("SERVICE_NAME", "gin-boilerplate")
 	vi.SetDefault("ENV", "development")
 	vi.SetDefault("LOG_LEVEL", "info")
