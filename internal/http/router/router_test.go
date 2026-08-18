@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/http/bind"
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -687,5 +689,149 @@ func TestTracingDisabledProducesNoSpanAndNoTraceID(t *testing.T) {
 	}
 	if got, ok := logs.accessAttrs(t)["trace_id"]; ok {
 		t.Errorf("trace_id = %q with tracing off, want the field to be absent", got)
+	}
+}
+
+type lateFailingModule struct {
+	cause error
+}
+
+func (lateFailingModule) Prefix() string { return "/late" }
+func (m lateFailingModule) RegisterRoutes(g *gin.RouterGroup) {
+	g.GET("/ping", func(c *gin.Context) {
+		<-c.Request.Context().Done()
+		response.Error(c, apperror.Unavailable("upstream service is unavailable", m.cause))
+	})
+}
+
+type recorder struct {
+	slog.Handler
+	mu      sync.Mutex
+	records []slog.Record
+	want    int
+	full    chan struct{}
+}
+
+func recordLogs(t *testing.T, want int) *recorder {
+	t.Helper()
+
+	r := &recorder{Handler: slog.DiscardHandler, want: want, full: make(chan struct{})}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(logging.New(r)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	return r
+}
+
+func (r *recorder) Enabled(context.Context, slog.Level) bool { return true }
+
+func (r *recorder) Handle(_ context.Context, rec slog.Record) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.records = append(r.records, rec)
+	if len(r.records) == r.want {
+		close(r.full)
+	}
+
+	return nil
+}
+
+func (r *recorder) await(t *testing.T, d time.Duration) []slog.Record {
+	t.Helper()
+
+	select {
+	case <-r.full:
+	case <-time.After(d):
+		r.mu.Lock()
+		got := len(r.records)
+		r.mu.Unlock()
+		t.Fatalf("records = %d after %v, want %d", got, d, r.want)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]slog.Record(nil), r.records...)
+}
+
+func fieldsOf(r slog.Record) map[string]string {
+	out := make(map[string]string)
+	r.Attrs(func(a slog.Attr) bool {
+		out[a.Key] = a.Value.String()
+
+		return true
+	})
+
+	return out
+}
+
+func TestALateRequestIsLoggedTwiceFromTwoAngles(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	const (
+		timeout  = 200 * time.Millisecond
+		maxbytes = 8388608
+	)
+	cause := errors.New("GET http://downstream/orders: 503: downstream exploded")
+
+	logs := recordLogs(t, 2)
+
+	srv := httptest.NewServer(mustHandler(t, Options{
+		Config: config.AppConfig{Env: "production"},
+		API:    []Registrar{lateFailingModule{cause: cause}},
+	}, timeout, maxbytes))
+	t.Cleanup(srv.Close)
+
+	res, err := (&http.Client{Timeout: 5 * time.Second}).Get(srv.URL + "/api/v1/late/ping")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+
+	if res.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("status = %d, want %d", res.StatusCode, http.StatusGatewayTimeout)
+	}
+	if strings.Contains(string(body), cause.Error()) {
+		t.Errorf("body = %s, want the generic timeout envelope", body)
+	}
+
+	records := logs.await(t, 2*time.Second)
+
+	if records[0].Message != "request failed" || records[1].Message != "request" {
+		t.Fatalf("messages = %q then %q, want %q then %q: Logger writes from a defer, so the "+
+			"handler's own verdict is always recorded first",
+			records[0].Message, records[1].Message, "request failed", "request")
+	}
+
+	failed, access := records[0], records[1]
+
+	if failed.Level != slog.LevelError {
+		t.Errorf("%q level = %v, want %v", failed.Message, failed.Level, slog.LevelError)
+	}
+	if got := fieldsOf(failed)["error"]; !strings.Contains(got, cause.Error()) {
+		t.Errorf("error = %q, want it to carry %q: this line is the only place the cause survives, "+
+			"because the response was already written", got, cause)
+	}
+
+	if access.Level != slog.LevelWarn {
+		t.Errorf("%q level = %v, want %v", access.Message, access.Level, slog.LevelWarn)
+	}
+	if got := fieldsOf(access)["status"]; got != "504" {
+		t.Errorf("status = %q, want %q: the handler answered 503 and the writer was already spent, "+
+			"so only reqctx.TimedOut can tell the access log what the client actually got", got, "504")
+	}
+
+	first, second := fieldsOf(failed)["request_id"], fieldsOf(access)["request_id"]
+	if first == "" {
+		t.Fatal("no request_id on either line: ContextHandler is what makes these two joinable, " +
+			"and without it they are two unrelated lines in a shared log")
+	}
+	if first != second {
+		t.Errorf("request_id = %q and %q: the two angles no longer describe one request", first, second)
+	}
+	if got := res.Header.Get(middleware.HeaderRequestID); got != first {
+		t.Errorf("X-Request-Id = %q, log = %q: the caller cannot find their own request", got, first)
 	}
 }
