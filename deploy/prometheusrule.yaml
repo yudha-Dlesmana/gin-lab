@@ -1,0 +1,56 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: gin-boilerplate
+  labels:
+    app: gin-boilerplate
+spec:
+  groups:
+    - name: gin-boilerplate.features
+      rules:
+        - alert: AuthDisabled
+          expr: app_feature_enabled{feature="auth"} == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }} serves without authentication"
+
+        - alert: RateLimitDisabled
+          expr: app_feature_enabled{feature="ratelimit"} == 0
+          for: 15m
+          labels:
+            severity: warning
+
+        - alert: TracingDisabled
+          expr: app_feature_enabled{feature="tracing"} == 0
+          for: 30m
+          labels:
+            severity: info
+
+    - name: gin-boilerplate.ratelimit
+      rules:
+        - alert: RateLimitDegraded
+          expr: ratelimit_degraded == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} is failing open; Redis unreachable"
+
+        - alert: RateLimitNotCounting
+          expr: |
+            app_feature_enabled{feature="ratelimit"} == 1
+              and on(pod) sum by (pod) (rate(ratelimit_decisions_total[10m])) == 0
+              and on(pod) sum by (pod) (rate(http_request_duration_seconds_count[10m])) > 0
+          for: 15m
+          labels:
+            severity: critical
+
+        - alert: RateLimitErrorRate
+          expr: |
+            sum by (pod) (rate(ratelimit_decisions_total{result="error"}[5m]))
+            / sum by (pod) (rate(ratelimit_decisions_total[5m])) > 0.05
+          for: 10m
+          labels:
+            severity: warning
