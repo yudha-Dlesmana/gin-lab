@@ -32,7 +32,7 @@ func featureGauges(t *testing.T, cfg config.Config) map[string]float64 {
 	gin.SetMode(gin.TestMode)
 
 	a := &App{}
-	mod, err := a.buildModules(&connections{}, cfg)
+	mod, err := a.buildModules(&connections{}, cfg, metrics.New())
 	if err != nil {
 		t.Fatalf("buildModules: %v", err)
 	}

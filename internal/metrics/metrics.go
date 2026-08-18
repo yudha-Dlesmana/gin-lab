@@ -13,6 +13,7 @@ type Metrics struct {
 	inFlight    prometheus.Gauge
 	rlDecisions *prometheus.CounterVec
 	rlDegraded  prometheus.Gauge
+	traceSpans  *prometheus.CounterVec
 	features    *prometheus.GaugeVec
 }
 
@@ -49,6 +50,13 @@ func New() *Metrics {
 			},
 			[]string{"feature"},
 		),
+		traceSpans: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "tracing_spans_exported_total",
+				Help: "Spans handed to the OTLP exporter by outcome",
+			},
+			[]string{"result"},
+		),
 	}
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
@@ -58,12 +66,16 @@ func New() *Metrics {
 		m.rlDecisions,
 		m.rlDegraded,
 		m.features,
+		m.traceSpans,
 	)
 	for _, result := range []string{"allow", "deny", "error", "canceled"} {
 		m.rlDecisions.WithLabelValues(result)
 	}
 	for _, f := range allFeatures {
 		m.features.WithLabelValues(string(f)).Set(0)
+	}
+	for _, result := range []string{"ok", "error"} {
+		m.traceSpans.WithLabelValues(result)
 	}
 
 	return m

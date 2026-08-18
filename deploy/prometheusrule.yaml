@@ -54,3 +54,13 @@ spec:
           for: 10m
           labels:
             severity: warning
+
+    - name: gin-boilerplate.tracing
+      rules:
+        - alert: TracingExportFailing
+          expr: rate(tracing_spans_exported_total{result="error"}[10m]) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} cannot deliver spans to the collector"

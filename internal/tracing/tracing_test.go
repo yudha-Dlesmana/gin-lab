@@ -107,7 +107,7 @@ func emit(name string) {
 }
 
 func TestDisabledTracingReturnsACallableNoop(t *testing.T) {
-	shutdown, err := Setup(context.Background(), config.TracingConfig{Enabled: false}, appConfig())
+	shutdown, err := Setup(context.Background(), config.TracingConfig{Enabled: false}, appConfig(), nil)
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestSpansReachTheConfiguredEndpointCarryingServiceIdentity(t *testing.T) {
 		Enabled:     true,
 		Endpoint:    srv.URL,
 		SampleRatio: 1,
-	}, appConfig())
+	}, appConfig(), nil)
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestShutdownIsWhatFlushesTheBatch(t *testing.T) {
 		Enabled:     true,
 		Endpoint:    srv.URL,
 		SampleRatio: 1,
-	}, appConfig())
+	}, appConfig(), nil)
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestFlushOnADeadContextLosesTheBatch(t *testing.T) {
 		Enabled:     true,
 		Endpoint:    srv.URL,
 		SampleRatio: 1,
-	}, appConfig())
+	}, appConfig(), nil)
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestParentBasedKeepsAnInboundSampledTraceAtRatioZero(t *testing.T) {
 		Enabled:     true,
 		Endpoint:    srv.URL,
 		SampleRatio: 0,
-	}, appConfig())
+	}, appConfig(), nil)
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
@@ -270,7 +270,7 @@ func TestSampleRatioZeroDropsRootSpans(t *testing.T) {
 		Enabled:     true,
 		Endpoint:    srv.URL,
 		SampleRatio: 0,
-	}, appConfig())
+	}, appConfig(), nil)
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
@@ -302,7 +302,7 @@ func TestPropagatorContinuesAnIncomingTrace(t *testing.T) {
 		Enabled:     true,
 		Endpoint:    srv.URL,
 		SampleRatio: 1,
-	}, appConfig()); err != nil {
+	}, appConfig(), nil); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
 
@@ -344,7 +344,7 @@ func TestSDKErrorsGoThroughSlog(t *testing.T) {
 		Enabled:     true,
 		Endpoint:    srv.URL,
 		SampleRatio: 1,
-	}, appConfig()); err != nil {
+	}, appConfig(), nil); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
 
@@ -375,7 +375,7 @@ func TestSetupCannotDetectABrokenEndpoint(t *testing.T) {
 		Enabled:     true,
 		Endpoint:    "http://127.0.0.1:9",
 		SampleRatio: 1,
-	}, appConfig())
+	}, appConfig(), nil)
 	if err != nil {
 		t.Fatalf("Setup on a dead endpoint = %v, want nil: if this now fails, the "+
 			"http_url tag in config may be redundant and this test should say so", err)

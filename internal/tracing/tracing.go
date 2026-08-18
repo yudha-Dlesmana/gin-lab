@@ -18,7 +18,7 @@ type Shutdown func(context.Context) error
 
 func noop(context.Context) error { return nil }
 
-func Setup(ctx context.Context, cfg config.TracingConfig, app config.AppConfig) (Shutdown, error) {
+func Setup(ctx context.Context, cfg config.TracingConfig, app config.AppConfig, rec Recorder) (Shutdown, error) {
 	if !cfg.Enabled {
 		return noop, nil
 	}
@@ -42,8 +42,13 @@ func Setup(ctx context.Context, cfg config.TracingConfig, app config.AppConfig) 
 		return nil, fmt.Errorf("otlp exporter: %w", err)
 	}
 
+	var spans sdktrace.SpanExporter = exp
+	if rec != nil {
+		spans = measuredExporter{SpanExporter: exp, rec: rec}
+	}
+
 	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exp),
+		sdktrace.WithBatcher(spans),
 		sdktrace.WithResource(res),
 		sdktrace.WithSampler(
 			sdktrace.ParentBased(sdktrace.TraceIDRatioBased(cfg.SampleRatio)),

@@ -26,7 +26,7 @@ type modules struct {
 	ratelimit *middleware.RateLimitOptions
 }
 
-func (a *App) buildModules(c *connections, cfg config.Config) (modules, error) {
+func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics.Metrics) (modules, error) {
 	checkers := []health.Checker{
 		health.NewPostgresChecker(c.sql),
 		health.NewRedisChecker(c.redis),
@@ -44,7 +44,6 @@ func (a *App) buildModules(c *connections, cfg config.Config) (modules, error) {
 		verifier = v
 	}
 
-	metricSvc := metrics.New()
 	var limiter *middleware.RateLimitOptions
 	if cfg.RateLimit.Enabled {
 		limiter = &middleware.RateLimitOptions{

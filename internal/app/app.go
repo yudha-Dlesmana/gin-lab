@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+
 	"slices"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/bind"
 	"gin-boilerplate/internal/http/router"
+	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/tracing"
 
 	"github.com/gin-gonic/gin"
@@ -35,7 +37,9 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, a.abort(fmt.Errorf("setup validation: %w", err))
 	}
 
-	shutdownTracing, err := tracing.Setup(ctx, cfg.Tracing, cfg.App)
+	metricSvc := metrics.New()
+
+	shutdownTracing, err := tracing.Setup(ctx, cfg.Tracing, cfg.App, metricSvc)
 	if err != nil {
 		return nil, a.abort(fmt.Errorf("setup tracing: %w", err))
 	}
@@ -51,7 +55,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, a.abort(err)
 	}
 
-	mod, err := a.buildModules(conns, cfg)
+	mod, err := a.buildModules(conns, cfg, metricSvc)
 	if err != nil {
 		return nil, a.abort(err)
 	}

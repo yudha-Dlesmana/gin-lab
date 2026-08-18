@@ -2,6 +2,7 @@ package app
 
 import (
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/metrics"
 	"slices"
 	"testing"
 )
@@ -10,7 +11,7 @@ func adminPrefixes(t *testing.T) []string {
 	t.Helper()
 
 	a := &App{}
-	mod, err := a.buildModules(&connections{}, config.Config{})
+	mod, err := a.buildModules(&connections{}, config.Config{}, metrics.New())
 	if err != nil {
 		t.Fatalf("buildModules: %v", err)
 	}
