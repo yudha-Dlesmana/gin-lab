@@ -52,22 +52,18 @@ func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		last := attempt >= t.maxAttempts
 
 		if last || !t.retryAble(req, resp, err) {
-			if resp == nil {
-				cancel()
+			return finish(resp, err, cancel)
+		}
 
-				return nil, err
-			}
-			resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
-
-			return resp, nil
+		delay, ok := t.nextDelay(req.Context(), resp, attempt)
+		if !ok {
+			return finish(resp, err, cancel)
 		}
 
 		if resp != nil {
 			drain(resp.Body)
 			_ = resp.Body.Close()
 		}
-
-		delay := t.delay(resp, attempt)
 		cancel()
 
 		if err := sleep(req.Context(), delay); err != nil {
@@ -101,6 +97,20 @@ func idempotent(method string) bool {
 	}
 }
 
+func (t retryTransport) nextDelay(ctx context.Context, resp *http.Response, attempt int) (time.Duration, bool) {
+	delay := t.delay(resp, attempt)
+
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return delay, true
+	}
+	if time.Until(deadline) <= delay+t.timeout {
+		return 0, false
+	}
+
+	return delay, true
+}
+
 func (t retryTransport) delay(resp *http.Response, attempt int) time.Duration {
 	if resp != nil {
 		if d, ok := retryAfter(resp.Header.Get("Retry-After")); ok {
@@ -131,6 +141,17 @@ func retryAfter(value string) (time.Duration, bool) {
 	}
 
 	return 0, false
+}
+
+func finish(resp *http.Response, err error, cancel context.CancelFunc) (*http.Response, error) {
+	if resp == nil {
+		cancel()
+
+		return nil, err
+	}
+	resp.Body = cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+
+	return resp, nil
 }
 
 func sleep(ctx context.Context, d time.Duration) error {

@@ -495,3 +495,95 @@ func TestMaxAttemptsOneDisablesRetry(t *testing.T) {
 		t.Errorf("attempts = %d, want 1", got)
 	}
 }
+
+func TestRetryStopsWhenTheRemainingDeadlineCannotFitAnotherAttempt(t *testing.T) {
+	srv, capt := serve(t, status)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	err := newClient(srv.URL).JSON(ctx, http.MethodGet, "/status/500", nil, nil)
+	if err == nil {
+		t.Fatal("JSON() error = nil, want an error")
+	}
+	if got := capt.len(); got != 1 {
+		t.Errorf("attempts = %d, want 1: one attempt plus a 2s per-attempt timeout does not fit in "+
+			"a 1s deadline, so the second attempt can only burn the caller's remaining time", got)
+	}
+
+	var respErr *ResponseError
+	if !errors.As(err, &respErr) {
+		t.Fatalf("error = %v (%T), want *ResponseError. Stopping early is only worth doing if the "+
+			"downstream failure survives it — a bare context deadline says nothing", err, err)
+	}
+	if respErr.Status != http.StatusInternalServerError {
+		t.Errorf("Status = %d, want %d", respErr.Status, http.StatusInternalServerError)
+	}
+	if respErr.Body != failBody {
+		t.Errorf("Body = %q, want %q: the budget check has to run before the body is drained", respErr.Body, failBody)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Error("error is DeadlineExceeded: the call gave up on its own terms, so it must not be " +
+			"reported as the caller running out of time")
+	}
+}
+
+func TestARetryAfterLargerThanTheBudgetIsNotSleptOn(t *testing.T) {
+	srv, capt := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(failBody))
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	start := time.Now()
+	err := newClient(srv.URL).JSON(ctx, http.MethodGet, "/x", nil, nil)
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("JSON() error = nil, want an error")
+	}
+	if got := capt.len(); got != 1 {
+		t.Errorf("attempts = %d, want 1", got)
+	}
+	if elapsed >= time.Second {
+		t.Errorf("elapsed = %v, want well under the 1s deadline: the 30s Retry-After was honoured "+
+			"until the caller's context cut it off, which is the whole budget spent on one header", elapsed)
+	}
+
+	var respErr *ResponseError
+	if !errors.As(err, &respErr) || respErr.Status != http.StatusServiceUnavailable {
+		t.Errorf("error = %v, want a *ResponseError carrying 503", err)
+	}
+}
+
+func TestRetryIgnoresTheBudgetWhenTheCallerHasNoDeadline(t *testing.T) {
+	srv, capt := serve(t, status)
+
+	if err := newClient(srv.URL).JSON(context.Background(), http.MethodGet, "/status/500", nil, nil); err == nil {
+		t.Fatal("JSON() error = nil, want an error")
+	}
+	if got := capt.len(); got != 3 {
+		t.Errorf("attempts = %d, want 3: a context with no deadline has no budget to run out of, "+
+			"and a background job must keep the retries it was configured for", got)
+	}
+}
+
+func TestRetryStillRunsEveryAttemptWhenTheDeadlineHasRoom(t *testing.T) {
+	srv, capt := serve(t, status)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	client := newClient(srv.URL, func(c *config.OutboundConfig) { c.Timeout = 500 * time.Millisecond })
+
+	if err := client.JSON(ctx, http.MethodGet, "/status/500", nil, nil); err == nil {
+		t.Fatal("JSON() error = nil, want an error")
+	}
+	if got := capt.len(); got != 3 {
+		t.Errorf("attempts = %d, want 3: 3s of headroom fits two more 500ms attempts, so the budget "+
+			"check must not be reading the comparison backwards", got)
+	}
+}
