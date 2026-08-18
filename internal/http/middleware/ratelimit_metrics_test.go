@@ -49,16 +49,16 @@ func recordedEngine(t *testing.T, l Limiter, rec Recorder) (*gin.Engine, *handle
 	return engine, probe
 }
 
-func getThingsAfterTheClientLeft(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
+func getThingsAfterTheClientLeft(t *testing.T, h http.Handler) {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/things", nil).WithContext(ctx))
-
-	return rec
+	h.ServeHTTP(
+		httptest.NewRecorder(),
+		httptest.NewRequest(http.MethodGet, "/api/v1/things", nil).WithContext(ctx),
+	)
 }
 
 func TestEveryDecisionIsRecorded(t *testing.T) {

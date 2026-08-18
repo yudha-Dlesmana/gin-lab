@@ -13,6 +13,7 @@ type Metrics struct {
 	inFlight    prometheus.Gauge
 	rlDecisions *prometheus.CounterVec
 	rlDegraded  prometheus.Gauge
+	features    *prometheus.GaugeVec
 }
 
 func New() *Metrics {
@@ -41,6 +42,13 @@ func New() *Metrics {
 			Name: "ratelimit_degraded",
 			Help: "1 when the rate limiter is failing open, 0 otherwise",
 		}),
+		features: prometheus.NewGaugeVec(
+			prometheus.GaugeOpts{
+				Name: "app_feature_enabled",
+				Help: "1 when an optional feature is wired into the engine, 0 when it is off",
+			},
+			[]string{"feature"},
+		),
 	}
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
@@ -49,9 +57,13 @@ func New() *Metrics {
 		m.inFlight,
 		m.rlDecisions,
 		m.rlDegraded,
+		m.features,
 	)
 	for _, result := range []string{"allow", "deny", "error", "canceled"} {
 		m.rlDecisions.WithLabelValues(result)
+	}
+	for _, f := range allFeatures {
+		m.features.WithLabelValues(string(f)).Set(0)
 	}
 
 	return m

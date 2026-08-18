@@ -58,6 +58,9 @@ func (a *App) buildModules(c *connections, cfg config.Config) (modules, error) {
 			Recorder: metricSvc,
 		}
 	}
+	metricSvc.SetFeatureEnabled(metrics.FeatureAuth, verifier != nil)
+	metricSvc.SetFeatureEnabled(metrics.FeatureRateLimit, limiter != nil)
+	metricSvc.SetFeatureEnabled(metrics.FeatureTracing, cfg.Tracing.Enabled)
 
 	healthSvc := health.NewService(checkers...)
 	profiling.Apply(cfg.Profiling)
