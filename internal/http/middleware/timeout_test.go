@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,9 @@ import (
 
 	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/http/reqctx"
+	"gin-boilerplate/internal/http/response"
+
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -221,5 +225,54 @@ func TestTimedOutReadsTheDeadlineNotTheCancellation(t *testing.T) {
 	}
 	if reqctx.TimedOut(context.Background()) {
 		t.Error("a live context reads as timed out")
+	}
+}
+
+func TestALateHandlerStillLogsWhatFailedAfterThe504(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	logs := useCapture(t)
+
+	const cause = "GET http://downstream/orders: 503: downstream exploded"
+
+	logged := make(chan struct{})
+	engine := gin.New()
+	engine.GET("/", func(c *gin.Context) {
+		<-c.Request.Context().Done()
+		response.Error(c, apperror.Unavailable("upstream service is unavailable", errors.New(cause)))
+		close(logged)
+	})
+
+	w := served(t, engine, get)
+	<-logged
+
+	if w.status != http.StatusGatewayTimeout {
+		t.Fatalf("status = %d, want %d", w.status, http.StatusGatewayTimeout)
+	}
+	if strings.Contains(w.body, cause) {
+		t.Errorf("body = %q, want the generic timeout envelope: the writer is already spent when a "+
+			"late handler answers, so nothing it says can reach the client", w.body)
+	}
+
+	if len(logs.records) != 1 {
+		t.Fatalf("records = %d, want 1. A handler that answers after TimeoutHandler has written the "+
+			"504 still runs response.Error, and that one line is the only place the real cause "+
+			"survives — the response cannot carry it", len(logs.records))
+	}
+
+	rec := logs.records[0]
+	if rec.Level != slog.LevelError {
+		t.Errorf("level = %v, want %v", rec.Level, slog.LevelError)
+	}
+	if rec.Message != "request failed" {
+		t.Errorf("message = %q, want %q", rec.Message, "request failed")
+	}
+
+	attrs := attrsOf(rec)
+	if got := attrs["code"]; got != string(apperror.CodeUnavailable) {
+		t.Errorf("code = %q, want %q: the 504 on the wire says DEADLINE_EXCEEDED, so the log is what "+
+			"tells an operator the deadline was spent waiting on a downstream", got, apperror.CodeUnavailable)
+	}
+	if !strings.Contains(attrs["error"], cause) {
+		t.Errorf("error = %q, want it to carry %q", attrs["error"], cause)
 	}
 }
