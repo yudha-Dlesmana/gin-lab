@@ -8,9 +8,11 @@ import (
 const unmatched = "unmatched"
 
 type Metrics struct {
-	registry *prometheus.Registry
-	duration *prometheus.HistogramVec
-	inFlight prometheus.Gauge
+	registry    *prometheus.Registry
+	duration    *prometheus.HistogramVec
+	inFlight    prometheus.Gauge
+	rlDecisions *prometheus.CounterVec
+	rlDegraded  prometheus.Gauge
 }
 
 func New() *Metrics {
@@ -28,13 +30,29 @@ func New() *Metrics {
 			Name: "http_requests_in_flight",
 			Help: "Number of HTTP requests currently being served.",
 		}),
+		rlDecisions: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "ratelimit_decisions_total",
+				Help: "Rate limiter decisions by outcome.",
+			},
+			[]string{"result"},
+		),
+		rlDegraded: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "ratelimit_degraded",
+			Help: "1 when the rate limiter is failing open, 0 otherwise",
+		}),
 	}
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.duration,
 		m.inFlight,
+		m.rlDecisions,
+		m.rlDegraded,
 	)
+	for _, result := range []string{"allow", "deny", "error", "canceled"} {
+		m.rlDecisions.WithLabelValues(result)
+	}
 
 	return m
 }

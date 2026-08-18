@@ -15,6 +15,23 @@ import (
 	"github.com/go-redis/redis_rate/v10"
 )
 
+const (
+	resultAllow    = "allow"
+	resultDeny     = "deny"
+	resultError    = "error"
+	resultCanceled = "canceled"
+)
+
+type Recorder interface {
+	RateLimitDecision(result string)
+	RateLimitDegraded(degraded bool)
+}
+
+type nopRecorder struct{}
+
+func (nopRecorder) RateLimitDecision(string) {}
+func (nopRecorder) RateLimitDegraded(bool)   {}
+
 type Limiter interface {
 	Allow(ctx context.Context, key string, limit redis_rate.Limit) (*redis_rate.Result, error)
 }
@@ -22,9 +39,10 @@ type Limiter interface {
 type KeyFunc func(c *gin.Context) string
 
 type RateLimitOptions struct {
-	Limiter Limiter
-	Limit   redis_rate.Limit
-	Key     KeyFunc
+	Limiter  Limiter
+	Limit    redis_rate.Limit
+	Key      KeyFunc
+	Recorder Recorder
 }
 
 func SubjectOrIP(namespace string) KeyFunc {
@@ -39,12 +57,25 @@ func SubjectOrIP(namespace string) KeyFunc {
 func RateLimit(o RateLimitOptions) gin.HandlerFunc {
 	var degraded atomic.Bool
 
+	rec := o.Recorder
+	if rec == nil {
+		rec = nopRecorder{}
+	}
+
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
 
 		res, err := o.Limiter.Allow(ctx, o.Key(c), o.Limit)
 		if err != nil {
+			if ctx.Err() != nil {
+				rec.RateLimitDecision(resultCanceled)
+				c.Next()
+
+				return
+			}
+			rec.RateLimitDecision(resultError)
 			if !degraded.Swap(true) {
+				rec.RateLimitDegraded(true)
 				slog.WarnContext(ctx, "rate limiter unavailable, failing open",
 					slog.String("error", err.Error()))
 			}
@@ -53,6 +84,7 @@ func RateLimit(o RateLimitOptions) gin.HandlerFunc {
 			return
 		}
 		if degraded.Swap(false) {
+			rec.RateLimitDegraded(false)
 			slog.InfoContext(ctx, "rate limiter recovered")
 		}
 
@@ -61,11 +93,13 @@ func RateLimit(o RateLimitOptions) gin.HandlerFunc {
 		c.Header("RateLimit-Reset", strconv.Itoa(ceilSeconds(res.ResetAfter)))
 
 		if res.Allowed > 0 {
+			rec.RateLimitDecision(resultAllow)
 			c.Next()
 
 			return
 		}
 
+		rec.RateLimitDecision(resultDeny)
 		c.Header("Retry-After", strconv.Itoa(max(1, ceilSeconds(res.RetryAfter))))
 		response.Error(c, apperror.RateLimited("too many requests"))
 	}

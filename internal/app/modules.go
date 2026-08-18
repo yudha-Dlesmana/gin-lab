@@ -43,6 +43,8 @@ func (a *App) buildModules(c *connections, cfg config.Config) (modules, error) {
 		checkers = append(checkers, v)
 		verifier = v
 	}
+
+	metricSvc := metrics.New()
 	var limiter *middleware.RateLimitOptions
 	if cfg.RateLimit.Enabled {
 		limiter = &middleware.RateLimitOptions{
@@ -52,12 +54,12 @@ func (a *App) buildModules(c *connections, cfg config.Config) (modules, error) {
 				Burst:  cfg.RateLimit.Burst,
 				Period: time.Second,
 			},
-			Key: middleware.SubjectOrIP(cfg.App.Name),
+			Key:      middleware.SubjectOrIP(cfg.App.Name),
+			Recorder: metricSvc,
 		}
 	}
 
 	healthSvc := health.NewService(checkers...)
-	metricSvc := metrics.New()
 	profiling.Apply(cfg.Profiling)
 
 	downstreamClient := httpclient.New(cfg.Outbound, cfg.Downstream.ExampleURL)
