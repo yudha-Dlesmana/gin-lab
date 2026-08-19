@@ -55,6 +55,29 @@ func NewPostgres(ctx context.Context, c config.PostgresConfig) (*gorm.DB, error)
 	return db, nil
 }
 
+type txKey struct{}
+
+type Tx struct {
+	db *gorm.DB
+}
+
+func NewTx(db *gorm.DB) Tx {
+	return Tx{db: db}
+}
+
+func (t Tx) Run(ctx context.Context, fn func(context.Context) error) error {
+	return t.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return fn(context.WithValue(ctx, txKey{}, tx))
+	})
+}
+
+func Conn(ctx context.Context, fallback *gorm.DB) *gorm.DB {
+	if tx, ok := ctx.Value(txKey{}).(*gorm.DB); ok {
+		return tx.WithContext(ctx)
+	}
+	return fallback.WithContext(ctx)
+}
+
 type gormLogger struct {
 	level         logger.LogLevel
 	slowThreshold time.Duration
