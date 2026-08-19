@@ -11,6 +11,7 @@ import (
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/router"
+	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/profiling"
 )
@@ -22,6 +23,8 @@ type modules struct {
 	metrics   *metrics.Metrics
 	auth      middleware.Verifier
 	ratelimit *middleware.RateLimitOptions
+	publisher *messaging.Publisher
+	consumer  *messaging.Consumer
 }
 
 func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics.Metrics) (modules, error) {
@@ -64,6 +67,29 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	metricSvc.SetFeatureEnabled(metrics.FeatureTracing, cfg.Tracing.Enabled)
 	metricSvc.SetFeatureEnabled(metrics.FeatureRabbitMQ, c.rabbit != nil)
 
+	var publisher *messaging.Publisher
+	var consumer *messaging.Consumer
+	if c.rabbit != nil {
+		publisher = messaging.NewPublisher(
+			c.rabbit,
+			cfg.RabbitMQ.Exchange,
+			cfg.RabbitMQ.PublishTimeout,
+			metricSvc,
+		)
+		a.closers = append(a.closers, publisher.Close)
+
+		if registered := messageHandlers(); len(registered) > 0 {
+			consumer = messaging.NewConsumer(messaging.ConsumerOptions{
+				Conn:     c.rabbit,
+				Queue:    cfg.RabbitMQ.Queue,
+				Tag:      cfg.App.Name,
+				Prefetch: cfg.RabbitMQ.Prefetch,
+				Handlers: registered,
+				Recorder: metricSvc,
+			})
+		}
+	}
+
 	healthSvc := health.NewService(checkers...)
 	profiling.Apply(cfg.Profiling)
 
@@ -78,5 +104,11 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 		metrics:   metricSvc,
 		auth:      verifier,
 		ratelimit: limiter,
+		publisher: publisher,
+		consumer:  consumer,
 	}, nil
+}
+
+func messageHandlers() map[string]messaging.Handler {
+	return map[string]messaging.Handler{}
 }

@@ -14,6 +14,7 @@ import (
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/bind"
 	"gin-boilerplate/internal/http/router"
+	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/tracing"
 
@@ -26,6 +27,7 @@ type App struct {
 	closers    []func() error
 	health     *health.Service
 	drainDelay time.Duration
+	consumer   *messaging.Consumer
 }
 
 func New(ctx context.Context, cfg config.Config) (*App, error) {
@@ -60,6 +62,7 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, a.abort(err)
 	}
 	a.health = mod.health
+	a.consumer = mod.consumer
 	a.drainDelay = cfg.Shutdown.DrainDelay
 
 	handler, err := router.New(router.Options{
@@ -113,6 +116,9 @@ func serve(s *http.Server) error {
 
 func (a *App) Run() error {
 	errc := make(chan error, 2)
+	if a.consumer != nil {
+		a.consumer.Start(context.Background())
+	}
 	go func() { errc <- serve(a.admin) }()
 	go func() { errc <- serve(a.server) }()
 	return <-errc
@@ -120,6 +126,12 @@ func (a *App) Run() error {
 
 func (a *App) drain(ctx context.Context) {
 	a.health.Drain()
+	if a.consumer != nil {
+		if err := a.consumer.Stop(ctx); err != nil {
+			slog.WarnContext(ctx, "consumer did not drain in time",
+				slog.String("error", err.Error()))
+		}
+	}
 
 	if a.drainDelay <= 0 {
 		return

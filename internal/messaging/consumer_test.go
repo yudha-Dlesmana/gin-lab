@@ -220,3 +220,55 @@ func TestStopIsSafeTwice(t *testing.T) {
 			"to survive shutdown running twice", err)
 	}
 }
+
+func TestStopBeforeStartDoesNotWaitForAGoroutineThatNeverRan(t *testing.T) {
+	c, _ := consumerFor(t, map[string]Handler{}, time.Second)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	if err := c.Stop(ctx); err != nil {
+		t.Fatalf("Stop before Start: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Errorf("Stop took %v: a signal that arrives before Run stalls shutdown for the whole "+
+			"SHUTDOWN_TIMEOUT", elapsed)
+	}
+}
+
+func TestStopWaitsForTheSubscriptionItStarted(t *testing.T) {
+	c, _ := consumerFor(t, map[string]Handler{}, time.Second)
+
+	c.Start(context.Background())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if err := c.Stop(ctx); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	select {
+	case <-c.finished:
+	default:
+		t.Error("Stop returned while the consume loop was still running: the message in flight " +
+			"is cut off when closeAll shuts the connection a moment later, and shutdown reports " +
+			"a clean drain that never happened")
+	}
+}
+
+func TestStartIsSafeTwice(t *testing.T) {
+	c, _ := consumerFor(t, map[string]Handler{}, time.Second)
+
+	c.Start(context.Background())
+	c.Start(context.Background())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if err := c.Stop(ctx); err != nil {
+		t.Errorf("Stop: %v: two Starts means two goroutines, and the second one closing finished "+
+			"panics with close of closed channel", err)
+	}
+}

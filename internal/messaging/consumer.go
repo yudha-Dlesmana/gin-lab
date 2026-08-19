@@ -54,9 +54,11 @@ type ConsumerOptions struct {
 type Consumer struct {
 	opts ConsumerOptions
 
-	stop     chan struct{}
-	finished chan struct{}
-	stopOnce sync.Once
+	started   chan struct{}
+	stop      chan struct{}
+	finished  chan struct{}
+	startOnce sync.Once
+	stopOnce  sync.Once
 }
 
 func NewConsumer(o ConsumerOptions) *Consumer {
@@ -72,19 +74,23 @@ func NewConsumer(o ConsumerOptions) *Consumer {
 
 	return &Consumer{
 		opts:     o,
+		started:  make(chan struct{}),
 		stop:     make(chan struct{}),
 		finished: make(chan struct{}),
 	}
 }
 
 func (c *Consumer) Start(ctx context.Context) {
-	lifetime := context.WithoutCancel(ctx)
+	c.startOnce.Do(func() {
+		lifetime := context.WithoutCancel(ctx)
+		close(c.started)
 
-	go func() {
-		defer close(c.finished)
+		go func() {
+			defer close(c.finished)
 
-		c.run(lifetime)
-	}()
+			c.run(lifetime)
+		}()
+	})
 }
 
 func (c *Consumer) run(ctx context.Context) {
@@ -190,6 +196,12 @@ func (c *Consumer) reject(ctx context.Context, d amqp.Delivery, result string) {
 
 func (c *Consumer) Stop(ctx context.Context) error {
 	c.stopOnce.Do(func() { close(c.stop) })
+
+	select {
+	case <-c.started:
+	default:
+		return nil
+	}
 
 	select {
 	case <-c.finished:
