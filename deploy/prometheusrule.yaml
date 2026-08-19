@@ -72,3 +72,30 @@ spec:
             severity: warning
           annotations:
             summary: "{{ $labels.pod }} cannot deliver spans to the collector"
+
+    - name: gin-boilerplate.messaging
+      rules:
+        - alert: MessagingUnroutable
+          expr: increase(messaging_published_total{result="unroutable"}[10m]) > 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }} publishes to a routing key no queue is bound to"
+
+        - alert: MessagingPublishFailing
+          expr: |
+            sum by (pod) (rate(messaging_published_total{result!="published"}[5m]))
+            / sum by (pod) (rate(messaging_published_total[5m])) > 0.05
+          for: 10m
+          labels:
+            severity: warning
+
+        - alert: MessagingDeadLettering
+          expr: sum by (pod) (rate(messaging_consumed_total{result!="handled"}[10m])) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} keeps dead-lettering messages; check the DLQ"
+
