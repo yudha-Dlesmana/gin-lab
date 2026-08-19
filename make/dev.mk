@@ -1,7 +1,7 @@
 .PHONY: dev docs docs-check
 
 docs:			## Regenerate OpenAPI spec into ./docs
-				swag init -d ./cmd/server,./internal/example -g main.go -o ./docs --parseInternal
+				swag init -d ./cmd/server -g main.go -o ./docs --parseInternal
 
 docs-check:		## Fail if docs/ is stale or hand edited
 				$(MAKE) docs

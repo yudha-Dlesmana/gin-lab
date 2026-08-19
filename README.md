@@ -1,11 +1,16 @@
 # Gin Boilerplate
 
-Titik awal untuk service HTTP baru di Go. Selesai artinya: clone repo ini, hapus
-`internal/example`, tulis satu modul bisnis, lalu deploy ke Kubernetes **tanpa perlu menulis
-infrastruktur sendiri**.
+Titik awal untuk service HTTP baru di Go. Selesai artinya: clone repo ini, tulis satu modul
+bisnis, lalu deploy ke Kubernetes **tanpa perlu menulis infrastruktur sendiri**.
 
-Semua yang ada di bawah ini sudah jalan dan diuji. `internal/example` adalah contoh yang
-memang untuk dihapus — dia ada supaya konvensinya terbaca, bukan karena dibutuhkan.
+Semua yang ada di bawah ini sudah jalan dan diuji. Modul contoh `internal/example` sudah
+dihapus, jadi `/api/v1` sekarang kosong dan Swagger tidak punya satu path pun sampai modul
+pertamamu mendaftar. Yang tersisa semuanya infrastruktur.
+
+`migrations/000001_create_example_table` sengaja ditinggal: `//go:embed *.sql` menolak compile
+kalau direktorinya kosong, dan tabel `examples` yang dibuatnya justru berguna untuk membuktikan
+init container migrasi benar-benar jalan di cluster. Menggantinya nanti: tulis migrasi pertamamu
+dulu, hapus `000001` setelahnya — jangan terbalik.
 
 ---
 
@@ -20,8 +25,8 @@ memang untuk dihapus — dia ada supaya konvensinya terbaca, bukan karena dibutu
 | Envelope response + pagination | `internal/http/response` |
 | Auth JWT via JWKS | `internal/auth` |
 | Rate limit Redis | `internal/http/middleware/ratelimit.go` |
-| HTTP client keluar: retry, circuit breaker, propagasi trace | `internal/httpclient` |
-| Postgres (GORM), Redis, MinIO | `internal/infra` |
+| HTTP client keluar: retry sadar-deadline, circuit breaker, propagasi trace | `internal/httpclient` |
+| Postgres (GORM), Redis, MinIO, seam transaksi | `internal/infra` |
 | Health check `/health/live` + `/health/ready` | `internal/health` |
 | Metrics Prometheus | `internal/metrics` |
 | Tracing OpenTelemetry (OTLP HTTP) | `internal/tracing` |
@@ -89,7 +94,7 @@ make test-race  # dengan race detector
 make lint       # golangci-lint (18 linter)
 make docs       # regenerate docs/ dari anotasi swag
 make manifests  # validasi deploy/ dengan kubeconform
-make ci         # semua yang dijalankan CI, urutan sama
+make ci         # check + test-race + lint + manifests + docs-check
 ```
 
 Integration test butuh Docker (testcontainers menyalakan Postgres, Redis, MinIO sungguhan):
@@ -117,14 +122,22 @@ Urutannya sengaja:
   tidak. Lihat `middleware.SubjectOrIP`.
 
 Timeout menghasilkan `504`, dan angka itu dilaporkan konsisten di tiga tempat: writer, log,
-dan metrics.
+dan metrics — writer lewat `middleware.Timeout`, dua sisanya lewat `reqctx.TimedOut`, karena
+`gctx.Writer.Status()` masih menyebut apa yang handler *coba* tulis.
+
+Handler yang menjawab setelah `504` terlanjur terkirim tetap dicatat: satu baris akses (WARN,
+`status=504`) dan satu baris `request failed` (ERROR, sebab aslinya). Response tidak bisa
+membawa sebab itu — writer-nya sudah habis — jadi log ERROR itulah satu-satunya tempat sebabnya
+selamat. Keduanya dijahit oleh `request_id` yang sama, dan id itu juga ada di header
+`X-Request-Id` yang diterima klien.
 
 ---
 
 ## Menulis modul baru
 
 1. Buat paket di `internal/<nama>` berisi `handler.go`, `service.go`, `repository.go`,
-   `route.go`, `dto.go`, `model.go`. Tiru bentuk `internal/example`.
+   `route.go`, `dto.go`, `model.go`. Bentuk yang dulu dicontohkan `internal/example` masih bisa
+   dibaca lewat `git show 5ae4129:internal/example/service.go` dan tetangganya.
 
 2. Handler wajib memenuhi `router.Registrar`:
 
@@ -167,30 +180,77 @@ dan metrics.
 
    File `.sql` ter-embed ke binary lewat `migrations/embed.go`.
 
-**Catatan sebelum modul pertama:** belum ada seam transaksi. GORM membungkus tiap statement
-tulis dalam transaksi sendiri, tapi tidak ada mekanisme untuk membuat dua repository atomik
-dalam satu use-case — itu harus kamu putuskan sendiri.
+9. Repository **tidak pernah** menyentuh `r.db` langsung. Ambil koneksinya lewat satu accessor:
+
+   ```go
+   func (r *Repository) conn(ctx context.Context) *gorm.DB {
+       return infra.Conn(ctx, r.db)
+   }
+   ```
+
+   Bacanya: kalau ctx sedang membawa transaksi, pakai itu; kalau tidak, pakai pool. Repository
+   tidak perlu tahu siapa yang membukanya, dan signature-nya tidak berubah.
+
+**Seam transaksi.** `infra.Tx.Run` menjalankan sebuah closure di dalam satu transaksi dan
+menitipkan transaksi itu di context, jadi repository di dalam closure otomatis ikut — asal
+memakai accessor di poin 9. Service mendeklarasikan kebutuhannya sebagai interface sendiri,
+sama seperti `repository` dan `cacheStore`:
+
+```go
+type txRunner interface {
+    Run(ctx context.Context, fn func(context.Context) error) error
+}
+```
+
+`infra.NewTx(c.gorm)` belum dipasang di `modules.go` — sengaja, sampai ada use-case yang
+benar-benar menulis ke dua tabel. Pemasangannya nanti tidak mengubah satu pun signature yang
+sudah ada.
+
+**Aturan efek samping, dan ini yang paling sering salah:** invalidasi cache, upload MinIO, dan
+panggilan HTTP keluar **tidak pernah** dijalankan di dalam closure transaksi. Yang bisa ditunda
+jalan setelah `Run` mengembalikan `nil`; yang tidak bisa ditunda butuh kompensasi eksplisit saat
+gagal. Transaksi database tidak bisa membatalkan object yang sudah telanjur diunggah.
+
+Yang belum ada: test yang membuktikan rollback benar-benar membatalkan tulisan. Itu butuh
+Postgres sungguhan, jadi tempatnya di integration test — tulis bersama penulisan dua-tabel
+pertamamu.
 
 ---
 
 ## Konfigurasi
 
-Satu key konfigurasi hidup di empat tempat, dan ketiganya dijaga test:
+Satu key konfigurasi hidup di empat tempat, dan parity antar-tempat itu dijaga test:
 
 | Tempat | Dijaga oleh |
 |---|---|
-| `internal/config/config.go` (default + struct + tag validasi) | — |
+| `internal/config/config.go` (default + struct + tag validasi + rule antar-bagian) | — |
 | `.env.example` | `TestEveryConfigKeyIsInEnvExample`, `TestEnvExampleHasNoKeyNobodyReads` |
 | `deploy/configmap.yaml` | `TestEveryConfigKeyReachesTheCluster` |
 | `deploy/secret.yaml.example` (khusus kredensial) | — |
 
 Tambah key baru tanpa menambahkannya di semua tempat = test merah.
 
+Parity saja tidak cukup: ketiga test itu menanyakan *apakah key-nya ada di semua tempat*, tidak
+pernah *apakah masih ada yang membacanya*. `TestEverySectionOfConfigIsReadSomewhere` menutup sisi
+itu — tiap section `Config` harus disebut oleh minimal satu file `.go` non-test di luar
+`internal/config`. Kalau kamu menghapus modul yang memakainya, section-nya jadi merah alih-alih
+diam-diam ikut terbawa selamanya. Batasnya: dia menangkap section yang mati **seluruhnya**, bukan
+satu key mati di dalam section yang masih hidup.
+
+Satu section boleh sengaja belum punya pembaca, dan itu harus dinyatakan: `Outbound` ada di map
+`unwired` di test yang sama, dengan alasannya tertulis — `internal/httpclient` sudah siap tapi
+belum punya pemanggil sampai ada modul yang melakukan panggilan keluar. Test yang sama juga
+merah kalau section yang di-`unwired` ternyata mulai dibaca, supaya pengecualian tidak
+hidup lebih lama dari alasannya.
+
 Validasi bukan cuma per-field, tapi antar-field — service menolak start, bukan berjalan dengan
 konfigurasi yang tidak masuk akal:
 
 - `HTTP_READ_HEADER_TIMEOUT` ≤ `HTTP_READ_TIMEOUT` ≤ `HTTP_WRITE_TIMEOUT`
 - `HTTP_HANDLER_TIMEOUT` < `HTTP_WRITE_TIMEOUT`
+- Worst-case retry outbound (`OUTBOUND_MAX_ATTEMPTS` × `OUTBOUND_TIMEOUT` + total backoff) <
+  `HTTP_HANDLER_TIMEOUT` — satu-satunya aturan yang menyeberang antar-bagian, jadi dia hidup
+  sebagai struct-level rule di `internal/config`, bukan sebagai tag
 - `SHUTDOWN_DRAIN_DELAY` ≤ `SHUTDOWN_TIMEOUT`
 - `POSTGRES_MAX_IDLE_CONNECTIONS` ≤ `POSTGRES_MAX_OPEN_CONNECTIONS`
 - `ADMIN_PORT` ≠ `PORT`
@@ -214,8 +274,9 @@ sendiri. Isi nilainya, jangan dikosongkan, kecuali memang disengaja seperti `TRU
 |---|---|
 | `POSTGRES_HOST`, `REDIS_HOST`, `MINIO_ENDPOINT` | Nama Service yang benar di namespace tujuan |
 | `POSTGRES_SSL_MODE` | `require` atau lebih ketat kalau DB di luar cluster |
+| `MINIO_BUCKET` | Bucket dibuat sendiri saat start kalau belum ada, jadi kredensial MinIO butuh izin `MakeBucket` — atau siapkan bucket-nya lebih dulu |
+| `REDIS_READ_TIMEOUT`, `REDIS_WRITE_TIMEOUT` | Default `200ms`. Redis yang lambat melewati batas ini membuat rate limiter fail-open, bukan menahan request |
 | `TRUSTED_PROXIES` | CIDR pod ingress. **Kosong = `ClientIP()` mengembalikan IP pod ingress**, sehingga rate limit per-IP jadi satu ember untuk semua orang |
-| `DOWNSTREAMS_EXAMPLE_URL` | Ganti/hapus bersama modul example |
 | `TRACING_ENDPOINT` | Collector OTLP HTTP yang sebenarnya; kalau tidak ada, set `TRACING_ENABLED=false` |
 | `AUTH_JWKS_URL`, `AUTH_ISSUER`, `AUTH_AUDIENCE` | Wajib kalau `AUTH_ENABLED=true` — kalau salah, pod gagal start (dan itu memang disengaja) |
 | `RATELIMIT_RPS`, `RATELIMIT_BURST` | Baru berlaku kalau `RATELIMIT_ENABLED=true` |
@@ -270,7 +331,8 @@ dan container `server`. Keduanya harus sama — dijaga
 ```bash
 kubectl apply -f deploy/configmap.yaml
 kubectl apply -f deploy/deployment.yaml -f deploy/service.yaml -f deploy/pdb.yaml
-kubectl apply -f deploy/podmonitor.yaml    # hanya kalau Prometheus Operator terpasang
+kubectl apply -f deploy/podmonitor.yaml       # hanya kalau Prometheus Operator terpasang
+kubectl apply -f deploy/prometheusrule.yaml   # idem — alert rule
 ```
 
 Migrasi jalan sendiri: init container `migrate` menjalankan `/server migrate` sebelum server
@@ -294,6 +356,67 @@ curl -s localhost:4001/metrics | head
 
 `/health/ready` mengembalikan status tiap dependency beserta latensinya. `503` berarti ada
 yang `down` — bacanya di field `checks`.
+
+Metrik aplikasi di luar bawaan Go/proses:
+
+| Metrik | Isi |
+|---|---|
+| `http_request_duration_seconds{method,path,status}` | Latensi request; `path` adalah route template, `unmatched` untuk yang tidak cocok |
+| `http_requests_in_flight` | Request yang sedang dilayani |
+| `ratelimit_decisions_total{result}` | `allow`, `deny`, `error`, `canceled` — keempat series sudah ada di angka `0` sejak start, jadi `rate()` tidak pernah "no data" |
+| `ratelimit_degraded` | `1` selama limiter fail-open |
+| `app_feature_enabled{feature}` | `auth`, `ratelimit`, `tracing` — `1` kalau middleware-nya benar-benar terpasang (`tracing` beda, lihat bawah) |
+| `tracing_spans_exported_total{result}` | `ok` / `error`, dihitung **per span**, bukan per batch |
+
+`canceled` sengaja dipisah dari `error`: klien yang memutus koneksi membuat `Allow` gagal juga,
+dan menghitungnya sebagai outage berarti alert menyala karena klien, bukan karena Redis.
+
+`app_feature_enabled` membaca **hasil wiring**, bukan isi config: nilainya diambil dari
+`verifier != nil` dan `limiter != nil` — objek yang sama yang diserahkan ke router. Jadi
+`AUTH_ENABLED=true` yang gagal berubah jadi middleware tetap terbaca `0`.
+
+`feature="tracing"` beda sendiri: dia membaca flag config, jadi artinya "otelgin terpasang",
+bukan "span sampai collector". Yang menjawab pertanyaan kedua adalah
+`tracing_spans_exported_total` — exporter dibungkus `measuredExporter`, jadi setiap batch yang
+ditolak collector terhitung. Dua metrik, dua pertanyaan berbeda; jangan pakai yang satu untuk
+menyimpulkan yang lain.
+
+#### Alert
+
+`deploy/prometheusrule.yaml` berisi tujuh rule. Yang perlu dimengerti sebelum dipakai:
+
+- **Gauge itu per-pod.** Semua `expr` di sana bekerja per-pod (`== 0`, `== 1`, `by (pod)`),
+  jadi satu pod yang menyimpang tetap menyalakan alert. Jangan menggantinya dengan `avg()`.
+- **`RateLimitNotCounting`** adalah satu-satunya rule yang menggabungkan tiga sinyal: limiter
+  mengaku terpasang, decision counter diam, tapi trafik publik jalan. Ini yang menangkap
+  limiter yang hilang tanpa satu pun error — keadaan yang tidak terlihat di log mana pun.
+  Bisa begitu karena `middleware.RateLimit` terpasang engine-wide, jadi setiap request yang
+  masuk histogram juga wajib menambah satu decision.
+- **`AuthDisabled` severity `critical`, `TracingDisabled` cuma `info`.** Jaraknya disengaja:
+  yang pertama berarti service melayani tanpa autentikasi, yang terakhir cuma buta.
+- **`RateLimitDegraded` tidak sama dengan `RateLimitErrorRate`.** Yang pertama menyala saat
+  Redis benar-benar tak terjangkau; yang kedua menangkap Redis yang hidup tapi sering
+  meleset dari `REDIS_READ_TIMEOUT` — degradasi yang tidak pernah memicu gauge.
+- **`TracingExportFailing` tidak menangkap semua span yang hilang.** Dia menghitung batch yang
+  ditolak collector. Span yang dibuang `BatchSpanProcessor` karena antreannya penuh tidak pernah
+  sampai ke exporter, dan SDK cuma mencatatnya lewat log Debug internal — bukan lewat
+  `otel.SetErrorHandler` yang dipasang di `internal/tracing`. Beban tinggi bisa kehilangan span
+  dengan error rate tetap nol.
+
+  Ini kapasitas, bukan kerusakan: antrean default 2048 span, batch 512, export tiap 5s.
+  Membuang span berarti laju span melampaui throughput export secara berkelanjutan, dan
+  obatnya satu baris config — turunkan `TRACING_SAMPLE_RATIO`, atau naikkan antrean lewat
+  `sdktrace.WithMaxQueueSize`. Kalau bolongnya hilang, memang antrean.
+
+  Jangan menulis pembungkus `SpanProcessor` untuk mengukurnya: drop terjadi *di dalam*
+  `OnEnd` milik BSP, setelah pembungkus menyerahkan span, jadi yang bisa dihitung cuma selisih
+  masuk-minus-keluar — dan selisih itu memuat span yang masih antre, persis di saat lonjakan
+  ketika angkanya paling dibutuhkan. Kalau angka aslinya benar-benar diperlukan, SDK sudah
+  punya: set `OTEL_GO_X_OBSERVABILITY=true` dan
+  `otel.sdk.processor.span.processed{error.type="queue_full"}` plus
+  `otel.sdk.processor.span.queue.size` muncul sendiri. Syaratnya sebuah MeterProvider — dan
+  project ini belum punya satu pun, jadi menyalakan env var saja tidak menghasilkan apa-apa.
+  Fitur ini masih experimental; pakai untuk diagnosis sementara, bukan sebagai dependensi tetap.
 
 ### 7. Rollback
 
@@ -342,16 +465,26 @@ Bukan bug, tapi harus kamu sadari sebelum dipakai serius:
 
 ## Batas yang diketahui
 
-- **Tidak ada seam transaksi** (lihat bagian modul baru).
+- **Seam transaksi ada, tapi belum terpasang.** `infra.Tx`/`infra.Conn` sudah jadi dan diuji,
+  tapi `infra.NewTx` belum dipanggil dari `modules.go` dan belum ada test yang membuktikan
+  rollback-nya. Lihat bagian modul baru.
 - **Budget outbound sempit.** `OUTBOUND_TIMEOUT` berlaku per percobaan, jadi default 3 × 5s +
   backoff ≈ 15,3s berhadapan dengan `HTTP_HANDLER_TIMEOUT` 18s — sisa kurang dari 3 detik.
-  Menaikkan salah satu key outbound melewati batas itu, dan gejalanya `504` di sisi masuk
-  tanpa error apa pun di sisi keluar. Header `Retry-After` dari downstream (dihormati sampai
-  30s) bisa melampaui budget sendirian.
+  Menaikkan salah satu key outbound melewati batas itu membuat service menolak start (lihat
+  Konfigurasi), bukan berjalan lalu menghasilkan `504` yang tidak bisa dijelaskan.
+  Retry juga berhenti sendiri saat sisa deadline tidak cukup untuk satu percobaan lagi, jadi
+  klien menerima `503` dengan sebab downstream-nya alih-alih `504` kosong — termasuk ketika
+  `Retry-After` downstream (dihormati sampai 30s) lebih panjang dari sisa waktu. Yang dihitung
+  saat start cuma sisi keluar: waktu handler sebelum dan sesudah panggilan (query DB,
+  serialisasi) tidak ikut dihitung, jadi sisa ~2,7s itu jatah semua kerja lain.
 - **Retry hanya untuk method idempoten** (GET, HEAD, PUT, DELETE, OPTIONS). Breaker trip pada
   kegagalan berturut-turut, dan breaker yang terbuka tidak di-retry.
-- **Rate limiter fail-open.** Redis mati = request diteruskan, dicatat sekali sebagai
-  `rate limiter unavailable`.
+- **Rate limiter fail-open.** Redis mati = request diteruskan, bukan ditolak — limiter itu
+  proteksi, bukan correctness, jadi Redis tidak boleh menjatuhkan service. Sekarang keadaan
+  itu terlihat: `ratelimit_degraded` naik ke `1` sekali per outage (bukan per request) dan
+  turun saat `Allow` pertama berhasil lagi, ditemani satu `rate limiter unavailable` dan satu
+  `rate limiter recovered`. Gauge-nya **per-pod** — alert-nya sudah ada di
+  `deploy/prometheusrule.yaml` dan sengaja tidak memakai `avg()`.
 - **Streaming/SSE tidak didukung** karena `http.TimeoutHandler` membuffer response.
 - **Swagger hanya di `ENV=development`.**
 

@@ -8,11 +8,9 @@ import (
 
 	"gin-boilerplate/internal/auth"
 	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/example"
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/router"
-	"gin-boilerplate/internal/httpclient"
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/profiling"
 )
@@ -64,25 +62,13 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	healthSvc := health.NewService(checkers...)
 	profiling.Apply(cfg.Profiling)
 
-	downstreamClient := httpclient.New(cfg.Outbound, cfg.Downstream.ExampleURL)
-	a.closers = append(a.closers, downstreamClient.Close)
-
-	exampleSvc := example.NewService(
-		example.NewRepository(c.gorm),
-		example.NewCache(c.redis, cfg.App.Name),
-		example.NewStorage(c.minio, cfg.Minio.Bucket),
-		example.NewDownstream(downstreamClient),
-	)
-
 	return modules{
 		admin: []router.Registrar{
 			health.NewHandler(healthSvc),
 			metrics.NewHandler(metricSvc),
 			profiling.NewHandler(),
 		},
-		api: []router.Registrar{
-			example.NewHandler(exampleSvc),
-		},
+		api:       []router.Registrar{},
 		health:    healthSvc,
 		metrics:   metricSvc,
 		auth:      verifier,

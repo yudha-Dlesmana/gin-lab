@@ -80,18 +80,34 @@ func readers(t *testing.T, files []string, use *regexp.Regexp) []string {
 	return found
 }
 
+// unwired names the sections that deliberately have no reader yet: infrastructure
+// the boilerplate ships for the first business module to pick up. Every entry has
+// to carry its reason, and the test below fails once one of them gains a reader,
+// so an exception cannot outlive the reason it was granted for.
+var unwired = map[string]string{
+	"Outbound": "internal/httpclient ships configured but has no caller until a module makes an outbound call",
+}
+
 func TestEverySectionOfConfigIsReadSomewhere(t *testing.T) {
 	root := moduleRoot(t)
 	files := productionSources(t, root)
 
 	for _, section := range sections(t) {
 		use := regexp.MustCompile(`\.` + section + `\b`)
+		read := len(readers(t, files, use)) > 0
+		reason, excused := unwired[section]
 
-		if len(readers(t, files, use)) == 0 {
+		switch {
+		case !read && !excused:
 			t.Errorf("config section %s is read by no production file.\n"+
 				"Its keys still pass the .env.example and ConfigMap parity tests, because those ask "+
 				"whether a key exists everywhere, never whether anything still uses it. Delete the "+
-				"section together with its keys, or wire it up.", section)
+				"section together with its keys, wire it up, or add it to unwired with a reason.", section)
+
+		case read && excused:
+			t.Errorf("config section %s is listed in unwired (%q) but something reads it now.\n"+
+				"Drop the entry: an exception nobody rechecks is how a dead section survives the "+
+				"next deletion.", section, reason)
 		}
 	}
 }

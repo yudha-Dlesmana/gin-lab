@@ -18,18 +18,17 @@ import (
 )
 
 type Config struct {
-	App        AppConfig
-	Http       HttpConfig
-	Outbound   OutboundConfig
-	Auth       AuthConfig
-	RateLimit  RateLimitConfig
-	Downstream DownstreamConfig
-	Shutdown   ShutdownConfig
-	Tracing    TracingConfig
-	Profiling  ProfilingConfig
-	Postgres   PostgresConfig
-	Redis      RedisConfig
-	Minio      MinioConfig
+	App       AppConfig
+	Http      HttpConfig
+	Outbound  OutboundConfig
+	Auth      AuthConfig
+	RateLimit RateLimitConfig
+	Shutdown  ShutdownConfig
+	Tracing   TracingConfig
+	Profiling ProfilingConfig
+	Postgres  PostgresConfig
+	Redis     RedisConfig
+	Minio     MinioConfig
 }
 
 type AppConfig struct {
@@ -68,9 +67,6 @@ type RateLimitConfig struct {
 	Enabled bool `mapstructure:"RATELIMIT_ENABLED"`
 	RPS     int  `mapstructure:"RATELIMIT_RPS" validate:"required_if=Enabled true,omitempty,gte=1"`
 	Burst   int  `mapstructure:"RATELIMIT_BURST" validate:"required_if=Enabled true,omitempty,gte=1"`
-}
-type DownstreamConfig struct {
-	ExampleURL string `mapstructure:"DOWNSTREAMS_EXAMPLE_URL" validate:"required,http_url"`
 }
 type ShutdownConfig struct {
 	DrainDelay time.Duration `mapstructure:"SHUTDOWN_DRAIN_DELAY" validate:"gtedur=0s,ltefield=Timeout"`
@@ -231,8 +227,6 @@ func Load(version string) (Config, error) {
 
 	vi.SetDefault("RATELIMIT_ENABLED", false)
 
-	vi.SetDefault("DOWNSTREAMS_EXAMPLE_URL", "http://localhost:4000/api/v1")
-
 	vi.SetDefault("SHUTDOWN_DRAIN_DELAY", "5s")
 	vi.SetDefault("SHUTDOWN_TIMEOUT", "30s")
 
@@ -300,9 +294,6 @@ func Load(version string) (Config, error) {
 			Enabled: vi.GetBool("RATELIMIT_ENABLED"),
 			RPS:     vi.GetInt("RATELIMIT_RPS"),
 			Burst:   vi.GetInt("RATELIMIT_BURST"),
-		},
-		Downstream: DownstreamConfig{
-			ExampleURL: vi.GetString("DOWNSTREAMS_EXAMPLE_URL"),
 		},
 		Shutdown: ShutdownConfig{
 			DrainDelay: vi.GetDuration("SHUTDOWN_DRAIN_DELAY"),

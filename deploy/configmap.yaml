@@ -35,7 +35,6 @@ data:
   RATELIMIT_RPS: "100"
   RATELIMIT_BURST: "50"
 
-  DOWNSTREAMS_EXAMPLE_URL: "http://gin-boilerplate:4000/api/v1"
 
   SHUTDOWN_DRAIN_DELAY: "5s"
   SHUTDOWN_TIMEOUT: "30s"

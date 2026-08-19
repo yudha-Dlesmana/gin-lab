@@ -139,9 +139,8 @@ func baseConfig(pgHost, pgPort, rdHost, rdPort, minioEndpoint string) config.Con
 			RetryBaseDelay:  100 * time.Millisecond,
 			BreakerFailures: 5, BreakerReset: 30 * time.Second,
 		},
-		Downstream: config.DownstreamConfig{ExampleURL: "http://127.0.0.1:1/api/v1"},
-		Shutdown:   config.ShutdownConfig{DrainDelay: 0, Timeout: 10 * time.Second},
-		Tracing:    config.TracingConfig{Enabled: false, Endpoint: "http://127.0.0.1:4318", SampleRatio: 1},
+		Shutdown: config.ShutdownConfig{DrainDelay: 0, Timeout: 10 * time.Second},
+		Tracing:  config.TracingConfig{Enabled: false, Endpoint: "http://127.0.0.1:4318", SampleRatio: 1},
 		Postgres: config.PostgresConfig{
 			Host: pgHost, Port: pgPort, Name: dbName, User: dbUser,
 			Password: config.Secret(dbPass), SSLMode: "disable",
