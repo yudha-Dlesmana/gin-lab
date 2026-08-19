@@ -16,6 +16,7 @@ type Metrics struct {
 	traceSpans  *prometheus.CounterVec
 	features    *prometheus.GaugeVec
 	published   *prometheus.CounterVec
+	consumed    *prometheus.CounterVec
 }
 
 func New() *Metrics {
@@ -65,6 +66,13 @@ func New() *Metrics {
 			},
 			[]string{"result"},
 		),
+		consumed: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "messaging_consumed_total",
+				Help: "Messages received from the broker by outcome.",
+			},
+			[]string{"result"},
+		),
 	}
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
@@ -76,6 +84,7 @@ func New() *Metrics {
 		m.features,
 		m.traceSpans,
 		m.published,
+		m.consumed,
 	)
 	for _, f := range allFeatures {
 		m.features.WithLabelValues(string(f)).Set(0)
@@ -88,6 +97,9 @@ func New() *Metrics {
 	}
 	for _, result := range []string{"published", "nacked", "unroutable", "failed"} {
 		m.published.WithLabelValues(result)
+	}
+	for _, result := range []string{"handled", "unhandled", "rejected"} {
+		m.consumed.WithLabelValues(result)
 	}
 
 	return m
