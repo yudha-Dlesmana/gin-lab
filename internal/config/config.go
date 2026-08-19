@@ -28,6 +28,7 @@ type Config struct {
 	Profiling ProfilingConfig
 	Postgres  PostgresConfig
 	Redis     RedisConfig
+	RabbitMQ  RabbitConfig
 	Minio     MinioConfig
 }
 
@@ -109,6 +110,20 @@ type RedisConfig struct {
 	ReadTimeout  time.Duration `mapstructure:"REDIS_READ_TIMEOUT" validate:"required,gtedur=10ms"`
 	WriteTimeout time.Duration `mapstructure:"REDIS_WRITE_TIMEOUT" validate:"required,gtedur=10ms"`
 	PoolSize     int           `mapstructure:"REDIS_POOL_SIZE" validate:"required,gte=1"`
+}
+type RabbitConfig struct {
+	Enabled            bool          `mapstructure:"RABBITMQ_ENABLED"`
+	Host               string        `mapstructure:"RABBITMQ_HOST" validate:"required_if=Enabled true"`
+	Port               string        `mapstructure:"RABBITMQ_PORT" validate:"required_if=Enabled true,omitempty,numeric"`
+	User               string        `mapstructure:"RABBITMQ_USER" validate:"required_if=Enabled true"`
+	Password           Secret        `mapstructure:"RABBITMQ_PASSWORD" validate:"required_if=Enabled true"`
+	Vhost              string        `mapstructure:"RABBITMQ_VHOST" validate:"required_if=Enabled true"`
+	Exchange           string        `mapstructure:"RABBITMQ_EXCHANGE" validate:"required_if=Enabled true"`
+	Queue              string        `mapstructure:"RABBITMQ_QUEUE" validate:"required_if=Enabled true"`
+	Prefetch           int           `mapstructure:"RABBITMQ_PREFETCH" validate:"gte=1,lte=1000"`
+	PublishTimeout     time.Duration `mapstructure:"RABBITMQ_PUBLISH_TIMEOUT" validate:"required,gtedur=100ms"`
+	ReconnectBaseDelay time.Duration `mapstructure:"RABBITMQ_RECONNECT_BASE_DELAY" validate:"required,gtedur=100ms"`
+	ReconnectMaxDelay  time.Duration `mapstructure:"RABBITMQ_RECONNECT_MAX_DELAY" validate:"required,gtefield=ReconnectBaseDelay"`
 }
 type MinioConfig struct {
 	Endpoint  string `mapstructure:"MINIO_ENDPOINT" validate:"required"`
@@ -253,6 +268,14 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("REDIS_WRITE_TIMEOUT", "200ms")
 	vi.SetDefault("REDIS_POOL_SIZE", 20)
 
+	vi.SetDefault("RABBITMQ_ENABLED", false)
+	vi.SetDefault("RABBITMQ_PORT", "5672")
+	vi.SetDefault("RABBITMQ_VHOST", "/")
+	vi.SetDefault("RABBITMQ_PREFETCH", "20")
+	vi.SetDefault("RABBITMQ_PUBLISH_TIMEOUT", "5s")
+	vi.SetDefault("RABBITMQ_RECONNECT_BASE_DELAY", "1s")
+	vi.SetDefault("RABBITMQ_RECONNECT_MAX_DELAY", "30s")
+
 	vi.SetDefault("MINIO_ENDPOINT", "localhost:9000")
 	vi.SetDefault("MINIO_BUCKET", "boilerplate")
 	vi.SetDefault("MINIO_USE_SSL", "false")
@@ -308,7 +331,6 @@ func Load(version string) (Config, error) {
 			BlockProfileRate:     vi.GetInt("PPROF_BLOCK_PROFILE_RATE"),
 			MutexProfileFraction: vi.GetInt("PPROF_MUTEX_PROFILE_FRACTION"),
 		},
-
 		Postgres: PostgresConfig{
 			Host:                  vi.GetString("POSTGRES_HOST"),
 			Port:                  vi.GetString("POSTGRES_PORT"),
@@ -329,6 +351,20 @@ func Load(version string) (Config, error) {
 			ReadTimeout:  vi.GetDuration("REDIS_READ_TIMEOUT"),
 			WriteTimeout: vi.GetDuration("REDIS_WRITE_TIMEOUT"),
 			PoolSize:     vi.GetInt("REDIS_POOL_SIZE"),
+		},
+		RabbitMQ: RabbitConfig{
+			Enabled:            vi.GetBool("RABBITMQ_ENABLED"),
+			Host:               vi.GetString("RABBITMQ_HOST"),
+			Port:               vi.GetString("RABBITMQ_PORT"),
+			User:               vi.GetString("RABBITMQ_USER"),
+			Password:           Secret(vi.GetString("RABBITMQ_PASSWORD")),
+			Vhost:              vi.GetString("RABBITMQ_VHOST"),
+			Exchange:           vi.GetString("RABBITMQ_EXCHANGE"),
+			Queue:              vi.GetString("RABBITMQ_QUEUE"),
+			Prefetch:           vi.GetInt("RABBITMQ_PREFETCH"),
+			PublishTimeout:     vi.GetDuration("RABBITMQ_PUBLISH_TIMEOUT"),
+			ReconnectBaseDelay: vi.GetDuration("RABBITMQ_RECONNECT_BASE_DELAY"),
+			ReconnectMaxDelay:  vi.GetDuration("RABBITMQ_RECONNECT_MAX_DELAY"),
 		},
 		Minio: MinioConfig{
 			Endpoint:  vi.GetString("MINIO_ENDPOINT"),
