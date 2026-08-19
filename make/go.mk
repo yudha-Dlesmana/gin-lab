@@ -15,7 +15,7 @@ test-race:			## run unit test with the race detector
 					$(RACE_ENV) go test -race -timeout 5m ./...
 
 test-integration:	## run integration test against throwaway containers
-					go test -tags integration -count=1 -timeout 10m ./internal/app/
+					go test -tags integration -count=1 -timeout 10m ./...
 
 lint:				## golangci-lint over everything
 					golangci-lint config verify
