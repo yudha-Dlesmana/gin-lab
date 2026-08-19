@@ -86,7 +86,6 @@ func readers(t *testing.T, files []string, use *regexp.Regexp) []string {
 // so an exception cannot outlive the reason it was granted for.
 var unwired = map[string]string{
 	"Outbound": "internal/httpclient ships configured but has no caller until a module makes an outbound call",
-	"RabbitMQ": "step 1 of the broker work: the keys exist, internal/infra does not dial them yet",
 }
 
 func TestEverySectionOfConfigIsReadSomewhere(t *testing.T) {

@@ -8,8 +8,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// unreachableGorm returns a usable *gorm.DB that never dials: every test here
-// only cares about which pool a query would be sent to, not about its answer.
 func unreachableGorm(t *testing.T, database string) *gorm.DB {
 	t.Helper()
 

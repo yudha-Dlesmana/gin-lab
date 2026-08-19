@@ -30,6 +30,10 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 		health.NewRedisChecker(c.redis),
 		health.NewMinioChecker(c.minio, cfg.Minio.Bucket),
 	}
+	if c.rabbit != nil {
+		checkers = append(checkers, health.NewRabbitChecker(c.rabbit))
+
+	}
 
 	var verifier middleware.Verifier
 	if cfg.Auth.Enabled {
