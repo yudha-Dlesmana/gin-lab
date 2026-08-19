@@ -3,18 +3,20 @@ package health
 import (
 	"context"
 	"errors"
-
-	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 var errRabbitClosed = errors.New("rabbitmq connection is closed")
 
-type RabbitChecker struct {
-	conn *amqp.Connection
+type Broker interface {
+	Live() bool
 }
 
-func NewRabbitChecker(conn *amqp.Connection) *RabbitChecker {
-	return &RabbitChecker{conn: conn}
+type RabbitChecker struct {
+	broker Broker
+}
+
+func NewRabbitChecker(b Broker) *RabbitChecker {
+	return &RabbitChecker{broker: b}
 }
 
 func (r *RabbitChecker) Name() string {
@@ -22,7 +24,7 @@ func (r *RabbitChecker) Name() string {
 }
 
 func (r *RabbitChecker) Ping(context.Context) error {
-	if r.conn == nil || r.conn.IsClosed() {
+	if r.broker == nil || !r.broker.Live() {
 		return errRabbitClosed
 	}
 

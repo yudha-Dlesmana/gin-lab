@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/metrics"
 
 	"github.com/gin-gonic/gin"
-	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 func readinessNames(t *testing.T, c *connections) []string {
@@ -43,7 +43,7 @@ func TestWithoutABrokerNothingProbesOne(t *testing.T) {
 }
 
 func TestABrokerConnectionIsProbedForReadiness(t *testing.T) {
-	names := readinessNames(t, &connections{rabbit: &amqp.Connection{}})
+	names := readinessNames(t, &connections{rabbit: messaging.New(messaging.Options{})})
 
 	if !slices.Contains(names, "rabbitmq") {
 		t.Errorf("checks = %v, want rabbitmq among them: a broker the pod depends on has to be "+

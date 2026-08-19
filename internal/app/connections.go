@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/infra"
+	"gin-boilerplate/internal/messaging"
 
 	"github.com/minio/minio-go/v7"
-	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
@@ -18,7 +18,7 @@ type connections struct {
 	sql    *sql.DB
 	redis  *redis.Client
 	minio  *minio.Client
-	rabbit *amqp.Connection
+	rabbit *messaging.Conn
 }
 
 func (a *App) connect(
@@ -41,10 +41,17 @@ func (a *App) connect(
 	}
 	a.closers = append(a.closers, rdb.Close)
 
-	var rabbit *amqp.Connection
+	var rabbit *messaging.Conn
 	if cfg.RabbitMQ.Enabled {
-		rabbit, err = infra.NewRabbit(ctx, cfg.RabbitMQ)
-		if err != nil {
+		rabbit = messaging.New(messaging.Options{
+			Dial: func(ctx context.Context) (messaging.Connection, error) {
+				return infra.NewRabbit(ctx, cfg.RabbitMQ)
+			},
+			Declare:   messaging.Topology(cfg.RabbitMQ),
+			BaseDelay: cfg.RabbitMQ.ReconnectBaseDelay,
+			MaxDelay:  cfg.RabbitMQ.ReconnectMaxDelay,
+		})
+		if err := rabbit.Start(ctx); err != nil {
 			return nil, fmt.Errorf("connect rabbitmq: %w", err)
 		}
 		a.closers = append(a.closers, rabbit.Close)
