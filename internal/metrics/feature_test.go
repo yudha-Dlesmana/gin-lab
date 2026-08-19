@@ -85,7 +85,7 @@ func TestFeaturesDoNotShareOneSeries(t *testing.T) {
 }
 
 func TestFeatureLabelsAreTheStringsTheAlertsQuery(t *testing.T) {
-	want := map[string]bool{"auth": true, "ratelimit": true, "tracing": true}
+	want := map[string]bool{"auth": true, "ratelimit": true, "tracing": true, "rabbitmq": true}
 
 	for name := range featureGauges(t, New()) {
 		if !want[name] {

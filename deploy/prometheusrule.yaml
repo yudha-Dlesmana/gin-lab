@@ -28,6 +28,14 @@ spec:
           labels:
             severity: info
 
+        - alert: RabbitMQDisabled
+          expr: app_feature_enabled{feature="rabbitmq"} == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} has no broker connection wired"
+
     - name: gin-boilerplate.ratelimit
       rules:
         - alert: RateLimitDegraded

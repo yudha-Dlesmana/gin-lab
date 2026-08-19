@@ -15,6 +15,7 @@ type Metrics struct {
 	rlDegraded  prometheus.Gauge
 	traceSpans  *prometheus.CounterVec
 	features    *prometheus.GaugeVec
+	published   *prometheus.CounterVec
 }
 
 func New() *Metrics {
@@ -43,6 +44,13 @@ func New() *Metrics {
 			Name: "ratelimit_degraded",
 			Help: "1 when the rate limiter is failing open, 0 otherwise",
 		}),
+		traceSpans: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "tracing_spans_exported_total",
+				Help: "Spans handed to the OTLP exporter by outcome",
+			},
+			[]string{"result"},
+		),
 		features: prometheus.NewGaugeVec(
 			prometheus.GaugeOpts{
 				Name: "app_feature_enabled",
@@ -50,10 +58,10 @@ func New() *Metrics {
 			},
 			[]string{"feature"},
 		),
-		traceSpans: prometheus.NewCounterVec(
+		published: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
-				Name: "tracing_spans_exported_total",
-				Help: "Spans handed to the OTLP exporter by outcome",
+				Name: "messaging_published_total",
+				Help: "Messages handed to the broker by outcome.",
 			},
 			[]string{"result"},
 		),
@@ -67,15 +75,19 @@ func New() *Metrics {
 		m.rlDegraded,
 		m.features,
 		m.traceSpans,
+		m.published,
 	)
-	for _, result := range []string{"allow", "deny", "error", "canceled"} {
-		m.rlDecisions.WithLabelValues(result)
-	}
 	for _, f := range allFeatures {
 		m.features.WithLabelValues(string(f)).Set(0)
 	}
+	for _, result := range []string{"allow", "deny", "error", "canceled"} {
+		m.rlDecisions.WithLabelValues(result)
+	}
 	for _, result := range []string{"ok", "error"} {
 		m.traceSpans.WithLabelValues(result)
+	}
+	for _, result := range []string{"published", "nacked", "unroutable", "failed"} {
+		m.published.WithLabelValues(result)
 	}
 
 	return m

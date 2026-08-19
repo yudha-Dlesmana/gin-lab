@@ -6,9 +6,10 @@ const (
 	FeatureAuth      Feature = "auth"
 	FeatureRateLimit Feature = "ratelimit"
 	FeatureTracing   Feature = "tracing"
+	FeatureRabbitMQ  Feature = "rabbitmq"
 )
 
-var allFeatures = []Feature{FeatureAuth, FeatureRateLimit, FeatureTracing}
+var allFeatures = []Feature{FeatureAuth, FeatureRateLimit, FeatureTracing, FeatureRabbitMQ}
 
 func (m *Metrics) SetFeatureEnabled(f Feature, enabled bool) {
 	if enabled {

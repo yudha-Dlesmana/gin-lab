@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/metrics"
 
 	"github.com/gin-gonic/gin"
@@ -27,12 +28,20 @@ func jwksServer(t *testing.T) string {
 	return srv.URL
 }
 
+// featureGauges reads the gauges for a config with nothing connected. Features
+// whose gauge reads the wiring rather than the config need connectedGauges.
 func featureGauges(t *testing.T, cfg config.Config) map[string]float64 {
+	t.Helper()
+
+	return connectedGauges(t, cfg, &connections{})
+}
+
+func connectedGauges(t *testing.T, cfg config.Config, c *connections) map[string]float64 {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	a := &App{}
-	mod, err := a.buildModules(&connections{}, cfg, metrics.New())
+	mod, err := a.buildModules(c, cfg, metrics.New())
 	if err != nil {
 		t.Fatalf("buildModules: %v", err)
 	}
@@ -77,8 +86,9 @@ func TestNothingOptionalIsReportedAsWiredWhenEverythingIsOff(t *testing.T) {
 
 func TestEachToggleLightsUpItsOwnFeatureAndNoOther(t *testing.T) {
 	cases := map[string]struct {
-		cfg  func(*testing.T, *config.Config)
-		want string
+		cfg   func(*testing.T, *config.Config)
+		conns *connections
+		want  string
 	}{
 		"auth": {
 			want: "auth",
@@ -104,6 +114,13 @@ func TestEachToggleLightsUpItsOwnFeatureAndNoOther(t *testing.T) {
 				c.Tracing = config.TracingConfig{Enabled: true, Endpoint: "http://otel.test:4318"}
 			},
 		},
+		// The broker gauge reads the supervised connection, not the config key:
+		// a RABBITMQ_ENABLED that never became a connection has to read 0.
+		"rabbitmq": {
+			want:  "rabbitmq",
+			cfg:   func(_ *testing.T, _ *config.Config) {},
+			conns: &connections{rabbit: messaging.New(messaging.Options{})},
+		},
 	}
 
 	for name, tc := range cases {
@@ -111,7 +128,12 @@ func TestEachToggleLightsUpItsOwnFeatureAndNoOther(t *testing.T) {
 			var cfg config.Config
 			tc.cfg(t, &cfg)
 
-			got := featureGauges(t, cfg)
+			conns := tc.conns
+			if conns == nil {
+				conns = &connections{}
+			}
+
+			got := connectedGauges(t, cfg, conns)
 			if got[tc.want] != 1 {
 				t.Errorf("%s = %v after its own toggle was set, want 1: the gauge is reading "+
 					"something other than the thing it is named after", tc.want, got[tc.want])
