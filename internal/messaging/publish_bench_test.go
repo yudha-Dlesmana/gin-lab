@@ -36,8 +36,7 @@ func BenchmarkPublishSerial(b *testing.B) {
 	ctx := context.Background()
 	payload := map[string]string{"id": "bench"}
 
-	b.ResetTimer()
-	for range b.N {
+	for b.Loop() {
 		if err := pub.Publish(ctx, "bench.event", payload); err != nil {
 			b.Fatalf("publish: %v", err)
 		}
