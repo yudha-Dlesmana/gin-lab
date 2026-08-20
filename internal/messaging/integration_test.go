@@ -87,7 +87,7 @@ func brokerConfig(name string) config.RabbitConfig {
 	}
 }
 
-func connected(t *testing.T, cfg config.RabbitConfig) *Conn {
+func connected(t testing.TB, cfg config.RabbitConfig) *Conn {
 	t.Helper()
 
 	c := New(Options{
