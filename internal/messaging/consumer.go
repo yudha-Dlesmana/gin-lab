@@ -156,8 +156,8 @@ func (c *Consumer) handle(ctx context.Context, d amqp.Delivery) {
 	handler, ok := c.opts.Handlers[d.RoutingKey]
 	if !ok {
 		slog.WarnContext(ctx, "no handler for routing key, dead-lettering",
-			slog.String("", d.RoutingKey),
-			slog.String("", d.MessageId))
+			slog.String("routing_key", d.RoutingKey),
+			slog.String("message_id", d.MessageId))
 		c.reject(ctx, d, ResultUnhandled)
 
 		return

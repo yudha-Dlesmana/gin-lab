@@ -45,11 +45,11 @@ type Publisher struct {
 	closed     bool
 }
 
-func NewPublisher(c *Conn, exhange string, timeout time.Duration, rec Recorder) *Publisher {
+func NewPublisher(c *Conn, exchange string, timeout time.Duration, rec Recorder) *Publisher {
 	if rec == nil {
 		rec = nopRecorder{}
 	}
-	return &Publisher{conn: c, exchange: exhange, timeout: timeout, rec: rec}
+	return &Publisher{conn: c, exchange: exchange, timeout: timeout, rec: rec}
 }
 
 func (p *Publisher) Publish(ctx context.Context, routingKey string, body any) error {

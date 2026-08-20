@@ -68,7 +68,7 @@ func dialRabbit(ctx context.Context) func(network, addr string) (net.Conn, error
 func probeChannel(conn *amqp.Connection) error {
 	ch, err := conn.Channel()
 	if err != nil {
-		return fmt.Errorf("open rabbutmq channel: %w", err)
+		return fmt.Errorf("open rabbitmq channel: %w", err)
 	}
 	if err := ch.Close(); err != nil {
 		return fmt.Errorf("close rabbitmq probe channel: %w", err)
