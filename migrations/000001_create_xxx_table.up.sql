@@ -1,4 +1,4 @@
-CREATE TABLE examples (
+CREATE TABLE xxx (
     id          VARCHAR(20) PRIMARY KEY,
     username    TEXT        NOT NULL UNIQUE,
     ava_key     TEXT        NOT NULL DEFAULT '',
