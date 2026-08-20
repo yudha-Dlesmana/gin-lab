@@ -59,13 +59,15 @@ spec:
             httpGet:
               path: /health/ready
               port: admin
-            periodSeconds: 2
-            failureThreshold: 15
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 10
           readinessProbe:
             httpGet:
               path: /health/ready
               port: admin
             periodSeconds: 5
+            timeoutSeconds: 3
             failureThreshold: 2
           livenessProbe:
             httpGet:

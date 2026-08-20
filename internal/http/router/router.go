@@ -3,8 +3,10 @@ package router
 import (
 	"fmt"
 	_ "gin-boilerplate/docs"
+	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/http/response"
 	"gin-boilerplate/internal/metrics"
 	"net/http"
 	"strings"
@@ -76,6 +78,9 @@ func newEngine(opts Options) (*gin.Engine, error) {
 	mount(engine.Group(apiBasePath), opts.API, seen)
 
 	assertPublicRoutesExist(engine, public)
+	engine.NoRoute(func(gctx *gin.Context) {
+		response.Error(gctx, apperror.NotFound("no route matches this path"))
+	})
 
 	if opts.Config.IsDevelopment() {
 		engine.GET("/", func(ctx *gin.Context) {
