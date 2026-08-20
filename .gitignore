@@ -2,6 +2,7 @@
 !.env.example
 
 deploy/secret.yaml
+deploy/configmap.local.yaml
 
 tmp/
 
