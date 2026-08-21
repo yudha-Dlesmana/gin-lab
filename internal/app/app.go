@@ -72,7 +72,6 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		Auth:           mod.auth,
 		RateLimit:      mod.ratelimit,
 		TrustedProxies: cfg.Http.TrustedProxies,
-		Tracing:        cfg.Tracing.Enabled,
 	}, cfg.Http.HandlerTimeout, cfg.Http.MaxBodyBytes)
 	if err != nil {
 		return nil, a.abort(fmt.Errorf("setup router: %w", err))

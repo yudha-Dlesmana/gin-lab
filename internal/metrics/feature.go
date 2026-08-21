@@ -3,13 +3,20 @@ package metrics
 type Feature string
 
 const (
+	FeatureRedis     Feature = "redis"
+	FeatureRabbitMQ  Feature = "rabbitmq"
+	FeatureMinio     Feature = "minio"
 	FeatureAuth      Feature = "auth"
 	FeatureRateLimit Feature = "ratelimit"
-	FeatureTracing   Feature = "tracing"
-	FeatureRabbitMQ  Feature = "rabbitmq"
 )
 
-var allFeatures = []Feature{FeatureAuth, FeatureRateLimit, FeatureTracing, FeatureRabbitMQ}
+var allFeatures = []Feature{
+	FeatureRedis,
+	FeatureRabbitMQ,
+	FeatureMinio,
+	FeatureAuth,
+	FeatureRateLimit,
+}
 
 func (m *Metrics) SetFeatureEnabled(f Feature, enabled bool) {
 	if enabled {

@@ -35,11 +35,14 @@ func (a *App) connect(
 	}
 	a.closers = append(a.closers, sqlDB.Close)
 
-	rdb, err := infra.NewRedis(ctx, cfg.Redis)
-	if err != nil {
-		return nil, fmt.Errorf("connect redis: %w", err)
+	var rdb *redis.Client
+	if cfg.Redis.Enabled {
+		rdb, err := infra.NewRedis(ctx, cfg.Redis)
+		if err != nil {
+			return nil, fmt.Errorf("connect redis: %w", err)
+		}
+		a.closers = append(a.closers, rdb.Close)
 	}
-	a.closers = append(a.closers, rdb.Close)
 
 	var rabbit *messaging.Conn
 	if cfg.RabbitMQ.Enabled {
@@ -57,9 +60,12 @@ func (a *App) connect(
 		a.closers = append(a.closers, rabbit.Close)
 	}
 
-	mc, err := infra.NewMinio(ctx, cfg.Minio)
-	if err != nil {
-		return nil, fmt.Errorf("connect minio: %w", err)
+	var mc *minio.Client
+	if cfg.Minio.Enabled {
+		mc, err = infra.NewMinio(ctx, cfg.Minio)
+		if err != nil {
+			return nil, fmt.Errorf("connect minio: %w", err)
+		}
 	}
 
 	return &connections{

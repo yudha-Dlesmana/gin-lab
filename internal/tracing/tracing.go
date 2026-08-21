@@ -18,10 +18,12 @@ type Shutdown func(context.Context) error
 
 func noop(context.Context) error { return nil }
 
-func Setup(ctx context.Context, cfg config.TracingConfig, app config.AppConfig, rec Recorder) (Shutdown, error) {
-	if !cfg.Enabled {
-		return noop, nil
-	}
+func Setup(
+	ctx context.Context,
+	cfg config.TracingConfig,
+	app config.AppConfig,
+	rec Recorder,
+) (Shutdown, error) {
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
 		slog.Warn("otel", slog.String("error", err.Error()))
 	}))

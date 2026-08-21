@@ -30,12 +30,15 @@ type modules struct {
 func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics.Metrics) (modules, error) {
 	checkers := []health.Checker{
 		health.NewPostgresChecker(c.sql),
-		health.NewRedisChecker(c.redis),
-		health.NewMinioChecker(c.minio, cfg.Minio.Bucket),
+	}
+	if c.redis != nil {
+		checkers = append(checkers, health.NewRedisChecker(c.redis))
 	}
 	if c.rabbit != nil {
 		checkers = append(checkers, health.NewRabbitChecker(c.rabbit))
-
+	}
+	if c.minio != nil {
+		checkers = append(checkers, health.NewMinioChecker(c.minio, cfg.Minio.Bucket))
 	}
 
 	var verifier middleware.Verifier
@@ -62,10 +65,11 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 			Recorder: metricSvc,
 		}
 	}
+	metricSvc.SetFeatureEnabled(metrics.FeatureRedis, c.rabbit != nil)
+	metricSvc.SetFeatureEnabled(metrics.FeatureRabbitMQ, c.rabbit != nil)
+	metricSvc.SetFeatureEnabled(metrics.FeatureMinio, c.rabbit != nil)
 	metricSvc.SetFeatureEnabled(metrics.FeatureAuth, verifier != nil)
 	metricSvc.SetFeatureEnabled(metrics.FeatureRateLimit, limiter != nil)
-	metricSvc.SetFeatureEnabled(metrics.FeatureTracing, cfg.Tracing.Enabled)
-	metricSvc.SetFeatureEnabled(metrics.FeatureRabbitMQ, c.rabbit != nil)
 
 	var publisher *messaging.Publisher
 	var consumer *messaging.Consumer

@@ -57,6 +57,18 @@ type OutboundConfig struct {
 	BreakerFailures uint32        `mapstructure:"OUTBOUND_BREAKER_FAILURES" validate:"gte=1"`
 	BreakerReset    time.Duration `mapstructure:"OUTBOUND_BREAKER_RESET" validate:"required,gtedur=1s"`
 }
+type ShutdownConfig struct {
+	DrainDelay time.Duration `mapstructure:"SHUTDOWN_DRAIN_DELAY" validate:"gtedur=0s,ltefield=Timeout"`
+	Timeout    time.Duration `mapstructure:"SHUTDOWN_TIMEOUT" validate:"required,gtedur=1s"`
+}
+type TracingConfig struct {
+	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required_if=Enabled true,omitempty,http_url"`
+	SampleRatio float64 `mapstructure:"TRACING_SAMPLE_RATIO" validate:"gte=0,lte=1"`
+}
+type ProfilingConfig struct {
+	BlockProfileRate     int `mapstructure:"PPROF_BLOCK_PROFILE_RATE" validate:"gte=0"`
+	MutexProfileFraction int `mapstructure:"PPROF_MUTEX_PROFILE_FRACTION" validate:"gte=0"`
+}
 type AuthConfig struct {
 	Enabled    bool     `mapstructure:"AUTH_ENABLED"`
 	JWKSURL    string   `mapstructure:"AUTH_JWKS_URL" validate:"required_if=Enabled true,omitempty,http_url"`
@@ -68,19 +80,6 @@ type RateLimitConfig struct {
 	Enabled bool `mapstructure:"RATELIMIT_ENABLED"`
 	RPS     int  `mapstructure:"RATELIMIT_RPS" validate:"required_if=Enabled true,omitempty,gte=1"`
 	Burst   int  `mapstructure:"RATELIMIT_BURST" validate:"required_if=Enabled true,omitempty,gte=1"`
-}
-type ShutdownConfig struct {
-	DrainDelay time.Duration `mapstructure:"SHUTDOWN_DRAIN_DELAY" validate:"gtedur=0s,ltefield=Timeout"`
-	Timeout    time.Duration `mapstructure:"SHUTDOWN_TIMEOUT" validate:"required,gtedur=1s"`
-}
-type TracingConfig struct {
-	Enabled     bool    `mapstructure:"TRACING_ENABLED"`
-	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required_if=Enabled true,omitempty,http_url"`
-	SampleRatio float64 `mapstructure:"TRACING_SAMPLE_RATIO" validate:"gte=0,lte=1"`
-}
-type ProfilingConfig struct {
-	BlockProfileRate     int `mapstructure:"PPROF_BLOCK_PROFILE_RATE" validate:"gte=0"`
-	MutexProfileFraction int `mapstructure:"PPROF_MUTEX_PROFILE_FRACTION" validate:"gte=0"`
 }
 
 type Secret string
@@ -102,14 +101,15 @@ type PostgresConfig struct {
 	ConnectionMaxLifeTime time.Duration `mapstructure:"POSTGRES_CONNECTION_MAX_LIFETIME" validate:"gtedur=1s"`
 }
 type RedisConfig struct {
-	Host         string        `mapstructure:"REDIS_HOST" validate:"required"`
-	Port         string        `mapstructure:"REDIS_PORT" validate:"required,numeric"`
+	Enabled      bool          `mapstructure:"REDIS_ENABLED"`
+	Host         string        `mapstructure:"REDIS_HOST" validate:"required_if=Enabled true"`
+	Port         string        `mapstructure:"REDIS_PORT" validate:"required_if=Enabled true,omitempty,numeric"`
 	Password     Secret        `mapstructure:"REDIS_PASSWORD"`
 	Db           int           `mapstructure:"REDIS_DB" validate:"gte=0,lte=15"`
-	DialTimeout  time.Duration `mapstructure:"REDIS_DIAL_TIMEOUT" validate:"required,gtedur=10ms"`
-	ReadTimeout  time.Duration `mapstructure:"REDIS_READ_TIMEOUT" validate:"required,gtedur=10ms"`
-	WriteTimeout time.Duration `mapstructure:"REDIS_WRITE_TIMEOUT" validate:"required,gtedur=10ms"`
-	PoolSize     int           `mapstructure:"REDIS_POOL_SIZE" validate:"required,gte=1"`
+	DialTimeout  time.Duration `mapstructure:"REDIS_DIAL_TIMEOUT" validate:"required_if=Enabled true,gtedur=10ms"`
+	ReadTimeout  time.Duration `mapstructure:"REDIS_READ_TIMEOUT" validate:"required_if=Enabled true,gtedur=10ms"`
+	WriteTimeout time.Duration `mapstructure:"REDIS_WRITE_TIMEOUT" validate:"required_if=Enabled true,gtedur=10ms"`
+	PoolSize     int           `mapstructure:"REDIS_POOL_SIZE" validate:"required_if=Enabled true,gte=1"`
 }
 type RabbitConfig struct {
 	Enabled            bool          `mapstructure:"RABBITMQ_ENABLED"`
@@ -126,10 +126,11 @@ type RabbitConfig struct {
 	ReconnectMaxDelay  time.Duration `mapstructure:"RABBITMQ_RECONNECT_MAX_DELAY" validate:"required,gtefield=ReconnectBaseDelay"`
 }
 type MinioConfig struct {
-	Endpoint  string `mapstructure:"MINIO_ENDPOINT" validate:"required"`
-	AccessKey string `mapstructure:"MINIO_ACCESS_KEY" validate:"required"`
-	SecretKey Secret `mapstructure:"MINIO_SECRET_KEY" validate:"required"`
-	Bucket    string `mapstructure:"MINIO_BUCKET" validate:"required"`
+	Enabled   bool   `mapstructure:"MINIO_ENABLED"`
+	Endpoint  string `mapstructure:"MINIO_ENDPOINT" validate:"required_if=Enabled true"`
+	AccessKey string `mapstructure:"MINIO_ACCESS_KEY" validate:"required_if=Enabled true"`
+	SecretKey Secret `mapstructure:"MINIO_SECRET_KEY" validate:"required_if=Enabled true"`
+	Bucket    string `mapstructure:"MINIO_BUCKET" validate:"required_if=Enabled true"`
 	UseSSL    bool   `mapstructure:"MINIO_USE_SSL"`
 }
 
@@ -196,6 +197,26 @@ func outboundBudgetFitsHandlerTimeout(sl validator.StructLevel) {
 	}
 }
 
+const tagRateLimitNeedsRedis = "ratelimitneedsredis"
+
+func rateLimitRequiresRedis(sl validator.StructLevel) {
+	c := sl.Current().Interface().(Config)
+	if c.RateLimit.Enabled && !c.Redis.Enabled {
+		sl.ReportError(
+			c.RateLimit.Enabled,
+			"RATELIMIT_ENABLED",
+			"Enabled",
+			tagRateLimitNeedsRedis,
+			"",
+		)
+	}
+}
+
+func configInvariants(sl validator.StructLevel) {
+	outboundBudgetFitsHandlerTimeout(sl)
+	rateLimitRequiresRedis(sl)
+}
+
 func Load(version string) (Config, error) {
 	vi := viper.New()
 
@@ -211,9 +232,13 @@ func Load(version string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	val.RegisterStructValidation(outboundBudgetFitsHandlerTimeout, Config{})
+	val.RegisterStructValidation(configInvariants, Config{})
 	if err := validation.RegisterMessage(val, trans, tagOutboundBudget,
 		"{0}: worst-case outbound budget({1}) must be less than HTTP_HANDLER_TIMEOUT"); err != nil {
+		return Config{}, err
+	}
+	if err = validation.RegisterMessage(val, trans, tagRateLimitNeedsRedis,
+		"{0}: rate limiting needs REDIS_ENABLED=true"); err != nil {
 		return Config{}, err
 	}
 
@@ -260,25 +285,11 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("POSTGRES_MAX_IDLE_CONNECTIONS", 5)
 	vi.SetDefault("POSTGRES_CONNECTION_MAX_LIFETIME", "5m")
 
-	vi.SetDefault("REDIS_HOST", "localhost")
-	vi.SetDefault("REDIS_PORT", "6379")
-	vi.SetDefault("REDIS_DB", "0")
-	vi.SetDefault("REDIS_DIAL_TIMEOUT", "2s")
-	vi.SetDefault("REDIS_READ_TIMEOUT", "200ms")
-	vi.SetDefault("REDIS_WRITE_TIMEOUT", "200ms")
-	vi.SetDefault("REDIS_POOL_SIZE", 20)
+	vi.SetDefault("REDIS_ENABLED", false)
 
 	vi.SetDefault("RABBITMQ_ENABLED", false)
-	vi.SetDefault("RABBITMQ_PORT", "5672")
-	vi.SetDefault("RABBITMQ_VHOST", "/")
-	vi.SetDefault("RABBITMQ_PREFETCH", "20")
-	vi.SetDefault("RABBITMQ_PUBLISH_TIMEOUT", "5s")
-	vi.SetDefault("RABBITMQ_RECONNECT_BASE_DELAY", "1s")
-	vi.SetDefault("RABBITMQ_RECONNECT_MAX_DELAY", "30s")
 
-	vi.SetDefault("MINIO_ENDPOINT", "localhost:9000")
-	vi.SetDefault("MINIO_BUCKET", "boilerplate")
-	vi.SetDefault("MINIO_USE_SSL", "false")
+	vi.SetDefault("MINIO_ENABLED", false)
 
 	cfg := Config{
 		App: AppConfig{
@@ -306,6 +317,18 @@ func Load(version string) (Config, error) {
 			BreakerFailures: vi.GetUint32("OUTBOUND_BREAKER_FAILURES"),
 			BreakerReset:    vi.GetDuration("OUTBOUND_BREAKER_RESET"),
 		},
+		Shutdown: ShutdownConfig{
+			DrainDelay: vi.GetDuration("SHUTDOWN_DRAIN_DELAY"),
+			Timeout:    vi.GetDuration("SHUTDOWN_TIMEOUT"),
+		},
+		Profiling: ProfilingConfig{
+			BlockProfileRate:     vi.GetInt("PPROF_BLOCK_PROFILE_RATE"),
+			MutexProfileFraction: vi.GetInt("PPROF_MUTEX_PROFILE_FRACTION"),
+		},
+		Tracing: TracingConfig{
+			Endpoint:    vi.GetString("TRACING_ENDPOINT"),
+			SampleRatio: vi.GetFloat64("TRACING_SAMPLE_RATIO"),
+		},
 		Auth: AuthConfig{
 			Enabled:    vi.GetBool("AUTH_ENABLED"),
 			JWKSURL:    vi.GetString("AUTH_JWKS_URL"),
@@ -317,19 +340,6 @@ func Load(version string) (Config, error) {
 			Enabled: vi.GetBool("RATELIMIT_ENABLED"),
 			RPS:     vi.GetInt("RATELIMIT_RPS"),
 			Burst:   vi.GetInt("RATELIMIT_BURST"),
-		},
-		Shutdown: ShutdownConfig{
-			DrainDelay: vi.GetDuration("SHUTDOWN_DRAIN_DELAY"),
-			Timeout:    vi.GetDuration("SHUTDOWN_TIMEOUT"),
-		},
-		Tracing: TracingConfig{
-			Enabled:     vi.GetBool("TRACING_ENABLED"),
-			Endpoint:    vi.GetString("TRACING_ENDPOINT"),
-			SampleRatio: vi.GetFloat64("TRACING_SAMPLE_RATIO"),
-		},
-		Profiling: ProfilingConfig{
-			BlockProfileRate:     vi.GetInt("PPROF_BLOCK_PROFILE_RATE"),
-			MutexProfileFraction: vi.GetInt("PPROF_MUTEX_PROFILE_FRACTION"),
 		},
 		Postgres: PostgresConfig{
 			Host:                  vi.GetString("POSTGRES_HOST"),
@@ -343,6 +353,7 @@ func Load(version string) (Config, error) {
 			ConnectionMaxLifeTime: vi.GetDuration("POSTGRES_CONNECTION_MAX_LIFETIME"),
 		},
 		Redis: RedisConfig{
+			Enabled:      vi.GetBool("REDIS_ENABLED"),
 			Host:         vi.GetString("REDIS_HOST"),
 			Port:         vi.GetString("REDIS_PORT"),
 			Password:     Secret(vi.GetString("REDIS_PASSWORD")),
@@ -367,6 +378,7 @@ func Load(version string) (Config, error) {
 			ReconnectMaxDelay:  vi.GetDuration("RABBITMQ_RECONNECT_MAX_DELAY"),
 		},
 		Minio: MinioConfig{
+			Enabled:   vi.GetBool("MINIO_ENABLED"),
 			Endpoint:  vi.GetString("MINIO_ENDPOINT"),
 			AccessKey: vi.GetString("MINIO_ACCESS_KEY"),
 			SecretKey: Secret(vi.GetString("MINIO_SECRET_KEY")),

@@ -49,3 +49,4 @@ formatters:
 run:
   build-tags:
     - integration
+    - testbridge
