@@ -52,7 +52,7 @@ func startAgainst(t *testing.T, endpoint string) error {
 		AccessKey: "key",
 		SecretKey: config.Secret("secret"),
 		Bucket:    "boilerplate",
-		UseSSL:    false,
+		UseSSL:    "false",
 	})
 
 	return err

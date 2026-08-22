@@ -152,7 +152,7 @@ func baseConfig(pgHost, pgPort, rdHost, rdPort, minioEndpoint string) config.Con
 		Redis: config.RedisConfig{Host: rdHost, Port: rdPort},
 		Minio: config.MinioConfig{
 			Endpoint: minioEndpoint, AccessKey: minioKey,
-			SecretKey: config.Secret(minioSec), Bucket: bucket, UseSSL: false,
+			SecretKey: config.Secret(minioSec), Bucket: bucket, UseSSL: "false",
 		},
 	}
 }

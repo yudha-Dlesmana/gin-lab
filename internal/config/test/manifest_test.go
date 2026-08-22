@@ -115,7 +115,7 @@ func manifestConfigMap(t *testing.T) map[string]string {
 	t.Helper()
 
 	var cm configMapFile
-	manifest(t, "configmap.example.yaml", &cm)
+	manifest(t, "configmap.yaml.example", &cm)
 
 	return cm.Data
 }
@@ -145,7 +145,7 @@ func TestEveryConfigKeyReachesTheCluster(t *testing.T) {
 		_, inSecret := sec.StringData[key]
 
 		if !inConfigMap && !inSecret {
-			t.Errorf("%s is read from the environment but is in neither deploy/configmap.example.yaml nor "+
+			t.Errorf("%s is read from the environment but is in neither deploy/configmap.yaml.example nor "+
 				"deploy/secret.yaml.example: the pod never receives it and falls back to the "+
 				"default, which points at localhost — a service that starts and quietly talks to "+
 				"nothing", key)
@@ -158,7 +158,7 @@ func TestEveryConfigKeyReachesTheCluster(t *testing.T) {
 
 	for key := range data {
 		if !slices.Contains(declared, key) {
-			t.Errorf("configmap.example.yaml carries %s but no mapstructure tag reads it: either it was "+
+			t.Errorf("configmap.yaml.example carries %s but no mapstructure tag reads it: either it was "+
 				"renamed on one side only, or it stopped being a setting", key)
 		}
 	}
@@ -435,13 +435,13 @@ func TestThePDBAllowsADrainToFinishAndStillKeepsAPodUp(t *testing.T) {
 var configMapNullValue = regexp.MustCompile(`(?m)^\s{2,}([A-Z0-9_]+):[ \t]*(#.*)?$`)
 
 func TestNoConfigMapValueIsNull(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "deploy", "configmap.example.yaml"))
+	raw, err := os.ReadFile(filepath.Join(moduleRoot(t), "deploy", "configmap.yaml.example"))
 	if err != nil {
-		t.Fatalf("read deploy/configmap.example.yaml: %v", err)
+		t.Fatalf("read deploy/configmap.yaml.example: %v", err)
 	}
 
 	for _, m := range configMapNullValue.FindAllSubmatch(raw, -1) {
-		t.Errorf("configmap.example.yaml: %s has no value. The cluster stores that as \"\", so the file says "+
+		t.Errorf("configmap.yaml.example: %s has no value. The cluster stores that as \"\", so the file says "+
 			"one thing (nothing was decided yet) and the ConfigMap holds another — and viper reads an "+
 			"empty variable as unset, so the code's default applies. On a key whose default points at "+
 			"localhost, that is a service that starts, goes Ready, and quietly talks to nothing. "+

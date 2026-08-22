@@ -21,11 +21,11 @@ type Config struct {
 	App       AppConfig
 	Http      HttpConfig
 	Outbound  OutboundConfig
-	Auth      AuthConfig
-	RateLimit RateLimitConfig
-	Shutdown  ShutdownConfig
 	Tracing   TracingConfig
 	Profiling ProfilingConfig
+	Shutdown  ShutdownConfig
+	Auth      AuthConfig
+	RateLimit RateLimitConfig
 	Postgres  PostgresConfig
 	Redis     RedisConfig
 	RabbitMQ  RabbitConfig
@@ -62,7 +62,7 @@ type ShutdownConfig struct {
 	Timeout    time.Duration `mapstructure:"SHUTDOWN_TIMEOUT" validate:"required,gtedur=1s"`
 }
 type TracingConfig struct {
-	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required,omitempty,http_url"`
+	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required,http_url"`
 	SampleRatio float64 `mapstructure:"TRACING_SAMPLE_RATIO" validate:"gte=0,lte=1"`
 }
 type ProfilingConfig struct {
@@ -131,7 +131,7 @@ type MinioConfig struct {
 	AccessKey string `mapstructure:"MINIO_ACCESS_KEY" validate:"required_if=Enabled true"`
 	SecretKey Secret `mapstructure:"MINIO_SECRET_KEY" validate:"required_if=Enabled true"`
 	Bucket    string `mapstructure:"MINIO_BUCKET" validate:"required_if=Enabled true"`
-	UseSSL    bool   `mapstructure:"MINIO_USE_SSL"`
+	UseSSL    string `mapstructure:"MINIO_USE_SSL" validate:"required_if=Enabled true,omitempty,oneof=true false"`
 }
 
 func (c AppConfig) Addr() string {
@@ -163,6 +163,8 @@ func (p PostgresConfig) DSN() string {
 func (r RedisConfig) Addr() string {
 	return net.JoinHostPort(r.Host, r.Port)
 }
+
+func (m MinioConfig) Secure() bool { return m.UseSSL == "true" }
 
 func (c Config) validate(v *validator.Validate, trans ut.Translator) error {
 	err := v.Struct(c)
@@ -262,14 +264,14 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("OUTBOUND_BREAKER_FAILURES", "5")
 	vi.SetDefault("OUTBOUND_BREAKER_RESET", "30s")
 
-	vi.SetDefault("SHUTDOWN_DRAIN_DELAY", "5s")
-	vi.SetDefault("SHUTDOWN_TIMEOUT", "30s")
-
 	vi.SetDefault("TRACING_ENDPOINT", "http://localhost:4318")
 	vi.SetDefault("TRACING_SAMPLE_RATIO", 1.0)
 
 	vi.SetDefault("PPROF_BLOCK_PROFILE_RATE", 0)
 	vi.SetDefault("PPROF_MUTEX_PROFILE_FRACTION", 0)
+
+	vi.SetDefault("SHUTDOWN_DRAIN_DELAY", "5s")
+	vi.SetDefault("SHUTDOWN_TIMEOUT", "30s")
 
 	vi.SetDefault("AUTH_ENABLED", false)
 
@@ -381,7 +383,7 @@ func Load(version string) (Config, error) {
 			AccessKey: vi.GetString("MINIO_ACCESS_KEY"),
 			SecretKey: Secret(vi.GetString("MINIO_SECRET_KEY")),
 			Bucket:    vi.GetString("MINIO_BUCKET"),
-			UseSSL:    vi.GetBool("MINIO_USE_SSL"),
+			UseSSL:    vi.GetString("MINIO_USE_SSL"),
 		},
 	}
 	if err := cfg.validate(val, trans); err != nil {

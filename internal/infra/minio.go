@@ -10,13 +10,13 @@ import (
 )
 
 func NewMinio(ctx context.Context, c config.MinioConfig) (*minio.Client, error) {
-	base, err := minio.DefaultTransport(c.UseSSL)
+	base, err := minio.DefaultTransport(c.Secure())
 	if err != nil {
 		return nil, err
 	}
 	client, err := minio.New(c.Endpoint, &minio.Options{
 		Creds:     credentials.NewStaticV4(c.AccessKey, c.SecretKey.Reveal(), ""),
-		Secure:    c.UseSSL,
+		Secure:    c.Secure(),
 		Transport: otelhttp.NewTransport(base),
 	})
 	if err != nil {

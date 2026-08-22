@@ -30,6 +30,7 @@ func TestEnablingMinioDemandsItsConnectionDetails(t *testing.T) {
 		"MINIO_ACCESS_KEY": "access",
 		"MINIO_SECRET_KEY": secretValue,
 		"MINIO_BUCKET":     "invoices",
+		"MINIO_USE_SSL":    "true",
 	}
 
 	for missing := range filled {
@@ -63,6 +64,7 @@ func TestAllTheMinioDetailsTogetherAreEnough(t *testing.T) {
 	t.Setenv("MINIO_ACCESS_KEY", "access")
 	t.Setenv("MINIO_SECRET_KEY", secretValue)
 	t.Setenv("MINIO_BUCKET", "invoices")
+	t.Setenv("MINIO_USE_SSL", "true")
 
 	cfg, err := Load(version)
 	if err != nil {
@@ -72,8 +74,9 @@ func TestAllTheMinioDetailsTogetherAreEnough(t *testing.T) {
 	if !cfg.Minio.Enabled {
 		t.Error("Enabled = false after MINIO_ENABLED=true")
 	}
-	if cfg.Minio.UseSSL {
-		t.Error("UseSSL = true without MINIO_USE_SSL being set: the default decides whether " +
-			"object traffic leaves the pod in plaintext, so it has to be the one written down")
+	if !cfg.Minio.Secure() {
+		t.Error("Secure() = false after MINIO_USE_SSL=true: the value written down is what " +
+			"decides whether object traffic leaves the pod in plaintext, so a spelling the " +
+			"config folds into false has to be rejected, not accepted")
 	}
 }

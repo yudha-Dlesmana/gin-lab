@@ -60,7 +60,7 @@ func minioConfig(srv *httptest.Server) config.MinioConfig {
 		AccessKey: "access",
 		SecretKey: config.Secret("secret"),
 		Bucket:    "boilerplate",
-		UseSSL:    false,
+		UseSSL:    "false",
 	}
 }
 
