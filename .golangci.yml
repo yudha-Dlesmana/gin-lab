@@ -27,8 +27,14 @@ linters:
       no-mixed-args: true
       key-naming-case: snake
 
+    govet:
+      enable:
+        - shadow
+
   exclusions:
     rules:
+      - linters: [govet]
+        text: 'shadow: declaration of "err"'
       - path: _test\.go
         linters:
           - noctx
