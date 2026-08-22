@@ -1,5 +1,6 @@
 .env*
 !.env.example
+!.env.docker
 
 deploy/secret.yaml
 deploy/configmap.yaml
