@@ -26,7 +26,7 @@ var version = "dev"
 // @title						Gin Boilerplate API
 // @version						0.1
 // @description					Starting point for a new service.
-// @host						localhost:4000
+// @host						localhost:4041
 // @BasePath					/
 // @securityDefinitions.apikey	BearerAuth
 // @in							header

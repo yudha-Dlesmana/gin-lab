@@ -1,5 +1,5 @@
 basePath: /
-host: localhost:4000
+host: localhost:4041
 info:
   contact: {}
   description: Starting point for a new service.

@@ -4,5 +4,5 @@ nodes:
   - role: control-plane
     extraPortMappings:
       - containerPort: 30040
-        hostPort: 4000
+        hostPort: 4041
         listenAddress: "0.0.0.0"

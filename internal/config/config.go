@@ -247,8 +247,8 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("SERVICE_NAME", "gin-boilerplate")
 	vi.SetDefault("ENV", "development")
 	vi.SetDefault("LOG_LEVEL", "info")
-	vi.SetDefault("PORT", "8080")
-	vi.SetDefault("ADMIN_PORT", "8081")
+	vi.SetDefault("PORT", "4041")
+	vi.SetDefault("ADMIN_PORT", "4040")
 
 	vi.SetDefault("HTTP_READ_HEADER_TIMEOUT", "5s")
 	vi.SetDefault("HTTP_READ_TIMEOUT", "15s")

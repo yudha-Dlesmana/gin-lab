@@ -10,6 +10,6 @@ spec:
     app: gin-boilerplate
   ports:
     - name: http
-      port: 4040
+      port: 4041
       targetPort: http
       nodePort: 30040
