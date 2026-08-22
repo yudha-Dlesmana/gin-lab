@@ -87,19 +87,21 @@ func TestFeaturesDoNotShareOneSeries(t *testing.T) {
 }
 
 func TestFeatureLabelsAreTheStringsTheAlertsQuery(t *testing.T) {
-	want := map[string]bool{
-		"auth": true, "ratelimit": true, "rabbitmq": true, "redis": true, "minio": true,
-	}
+	queried := alertedFeatures(t)
+	exposed := featureGauges(t, New())
 
-	for name := range featureGauges(t, New()) {
-		if !want[name] {
-			t.Errorf("exposed feature=%q, which no alert queries: Prometheus matches label "+
-				"values exactly, so a renamed label is not an error, it is silence", name)
+	for name := range exposed {
+		if !queried[name] {
+			t.Errorf("feature=%q is exposed but no rule in prometheusrule.yaml matches it: the "+
+				"gauge is scraped and read by nobody, so the feature can be switched off in "+
+				"production without anything saying so", name)
 		}
-		delete(want, name)
 	}
-	for name := range want {
-		t.Errorf("feature=%q is queried by the alerts but never exposed", name)
+	for name := range queried {
+		if _, ok := exposed[name]; !ok {
+			t.Errorf("prometheusrule.yaml matches feature=%q but nothing exposes it: Prometheus "+
+				"compares label values exactly, so this rule can never fire and reads as healthy", name)
+		}
 	}
 }
 

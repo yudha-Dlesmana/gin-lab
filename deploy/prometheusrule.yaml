@@ -30,6 +30,22 @@ spec:
           annotations:
             summary: "{{ $labels.pod }} has no broker connection wired"
 
+        - alert: RedisDisabled
+          expr: app_feature_enabled{feature="redis"} == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} runs without Redis; rate limiting cannot be enabled and any cache is gone"
+
+        - alert: MinioDisabled
+          expr: app_feature_enabled{feature="minio"} == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} runs without object storage; every upload path will fail"
+
     - name: gin-boilerplate.ratelimit
       rules:
         - alert: RateLimitDegraded
