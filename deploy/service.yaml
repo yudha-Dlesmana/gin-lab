@@ -5,10 +5,11 @@ metadata:
   labels:
     app: gin-boilerplate
 spec:
-  type: ClusterIP
+  type: NodePort
   selector:
     app: gin-boilerplate
   ports:
     - name: http
-      port: 4000
+      port: 4040
       targetPort: http
+      nodePort: 30040

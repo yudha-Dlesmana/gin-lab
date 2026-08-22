@@ -6,8 +6,8 @@ data:
   SERVICE_NAME: "gin-boilerplate"
   ENV: "production"
   LOG_LEVEL: "info"
-  PORT: "4000"
-  ADMIN_PORT: "4001"
+  PORT: "4040"
+  ADMIN_PORT: "4041"
 
   HTTP_READ_HEADER_TIMEOUT: "5s"
   HTTP_READ_TIMEOUT: "15s"

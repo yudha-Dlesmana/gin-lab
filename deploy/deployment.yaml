@@ -47,9 +47,9 @@ spec:
           image: ghcr.io/yudha-dlesmana/gin-boilerplate:0.1.0
           ports:
             - name: http
-              containerPort: 4000
+              containerPort: 4040
             - name: admin
-              containerPort: 4001
+              containerPort: 4041
           envFrom:
             - configMapRef:
                 name: gin-boilerplate
