@@ -22,12 +22,6 @@ spec:
           labels:
             severity: warning
 
-        - alert: TracingDisabled
-          expr: app_feature_enabled{feature="tracing"} == 0
-          for: 30m
-          labels:
-            severity: info
-
         - alert: RabbitMQDisabled
           expr: app_feature_enabled{feature="rabbitmq"} == 0
           for: 15m

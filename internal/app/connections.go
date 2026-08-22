@@ -37,7 +37,7 @@ func (a *App) connect(
 
 	var rdb *redis.Client
 	if cfg.Redis.Enabled {
-		rdb, err := infra.NewRedis(ctx, cfg.Redis)
+		rdb, err = infra.NewRedis(ctx, cfg.Redis)
 		if err != nil {
 			return nil, fmt.Errorf("connect redis: %w", err)
 		}

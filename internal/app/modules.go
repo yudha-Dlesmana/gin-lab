@@ -65,9 +65,9 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 			Recorder: metricSvc,
 		}
 	}
-	metricSvc.SetFeatureEnabled(metrics.FeatureRedis, c.rabbit != nil)
+	metricSvc.SetFeatureEnabled(metrics.FeatureRedis, c.redis != nil)
 	metricSvc.SetFeatureEnabled(metrics.FeatureRabbitMQ, c.rabbit != nil)
-	metricSvc.SetFeatureEnabled(metrics.FeatureMinio, c.rabbit != nil)
+	metricSvc.SetFeatureEnabled(metrics.FeatureMinio, c.minio != nil)
 	metricSvc.SetFeatureEnabled(metrics.FeatureAuth, verifier != nil)
 	metricSvc.SetFeatureEnabled(metrics.FeatureRateLimit, limiter != nil)
 

@@ -62,7 +62,7 @@ type ShutdownConfig struct {
 	Timeout    time.Duration `mapstructure:"SHUTDOWN_TIMEOUT" validate:"required,gtedur=1s"`
 }
 type TracingConfig struct {
-	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required_if=Enabled true,omitempty,http_url"`
+	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required,omitempty,http_url"`
 	SampleRatio float64 `mapstructure:"TRACING_SAMPLE_RATIO" validate:"gte=0,lte=1"`
 }
 type ProfilingConfig struct {
@@ -74,7 +74,7 @@ type AuthConfig struct {
 	JWKSURL    string   `mapstructure:"AUTH_JWKS_URL" validate:"required_if=Enabled true,omitempty,http_url"`
 	Issuer     string   `mapstructure:"AUTH_ISSUER" validate:"required_if=Enabled true"`
 	Audience   string   `mapstructure:"AUTH_AUDIENCE" validate:"required_if=Enabled true"`
-	Algorithms []string `mapstructure:"AUTH_ALGORITHMS" validate:"min=1,dive,oneof=RS256 RS384 RS512 ES256 ES384 ES512"`
+	Algorithms []string `mapstructure:"AUTH_ALGORITHMS" validate:"required_if=Enabled true,omitempty,dive,oneof=RS256 RS384 RS512 ES256 ES384 ES512"`
 }
 type RateLimitConfig struct {
 	Enabled bool `mapstructure:"RATELIMIT_ENABLED"`
@@ -106,10 +106,10 @@ type RedisConfig struct {
 	Port         string        `mapstructure:"REDIS_PORT" validate:"required_if=Enabled true,omitempty,numeric"`
 	Password     Secret        `mapstructure:"REDIS_PASSWORD"`
 	Db           int           `mapstructure:"REDIS_DB" validate:"gte=0,lte=15"`
-	DialTimeout  time.Duration `mapstructure:"REDIS_DIAL_TIMEOUT" validate:"required_if=Enabled true,gtedur=10ms"`
-	ReadTimeout  time.Duration `mapstructure:"REDIS_READ_TIMEOUT" validate:"required_if=Enabled true,gtedur=10ms"`
-	WriteTimeout time.Duration `mapstructure:"REDIS_WRITE_TIMEOUT" validate:"required_if=Enabled true,gtedur=10ms"`
-	PoolSize     int           `mapstructure:"REDIS_POOL_SIZE" validate:"required_if=Enabled true,gte=1"`
+	DialTimeout  time.Duration `mapstructure:"REDIS_DIAL_TIMEOUT" validate:"required_if=Enabled true,omitempty,gtedur=10ms"`
+	ReadTimeout  time.Duration `mapstructure:"REDIS_READ_TIMEOUT" validate:"required_if=Enabled true,omitempty,gtedur=10ms"`
+	WriteTimeout time.Duration `mapstructure:"REDIS_WRITE_TIMEOUT" validate:"required_if=Enabled true,omitempty,gtedur=10ms"`
+	PoolSize     int           `mapstructure:"REDIS_POOL_SIZE" validate:"required_if=Enabled true,omitempty,gte=1"`
 }
 type RabbitConfig struct {
 	Enabled            bool          `mapstructure:"RABBITMQ_ENABLED"`
@@ -120,10 +120,10 @@ type RabbitConfig struct {
 	Vhost              string        `mapstructure:"RABBITMQ_VHOST" validate:"required_if=Enabled true"`
 	Exchange           string        `mapstructure:"RABBITMQ_EXCHANGE" validate:"required_if=Enabled true"`
 	Queue              string        `mapstructure:"RABBITMQ_QUEUE" validate:"required_if=Enabled true"`
-	Prefetch           int           `mapstructure:"RABBITMQ_PREFETCH" validate:"gte=1,lte=1000"`
-	PublishTimeout     time.Duration `mapstructure:"RABBITMQ_PUBLISH_TIMEOUT" validate:"required,gtedur=100ms"`
-	ReconnectBaseDelay time.Duration `mapstructure:"RABBITMQ_RECONNECT_BASE_DELAY" validate:"required,gtedur=100ms"`
-	ReconnectMaxDelay  time.Duration `mapstructure:"RABBITMQ_RECONNECT_MAX_DELAY" validate:"required,gtefield=ReconnectBaseDelay"`
+	Prefetch           int           `mapstructure:"RABBITMQ_PREFETCH" validate:"required_if=Enabled true,omitempty,gte=1,lte=1000"`
+	PublishTimeout     time.Duration `mapstructure:"RABBITMQ_PUBLISH_TIMEOUT" validate:"required_if=Enabled true,omitempty,gtedur=100ms"`
+	ReconnectBaseDelay time.Duration `mapstructure:"RABBITMQ_RECONNECT_BASE_DELAY" validate:"required_if=Enabled true,omitempty,gtedur=100ms"`
+	ReconnectMaxDelay  time.Duration `mapstructure:"RABBITMQ_RECONNECT_MAX_DELAY" validate:"required_if=Enabled true,omitempty,gtefield=ReconnectBaseDelay"`
 }
 type MinioConfig struct {
 	Enabled   bool   `mapstructure:"MINIO_ENABLED"`
@@ -262,20 +262,18 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("OUTBOUND_BREAKER_FAILURES", "5")
 	vi.SetDefault("OUTBOUND_BREAKER_RESET", "30s")
 
-	vi.SetDefault("AUTH_ENABLED", false)
-	vi.SetDefault("AUTH_ALGORITHMS", "RS256")
-
-	vi.SetDefault("RATELIMIT_ENABLED", false)
-
 	vi.SetDefault("SHUTDOWN_DRAIN_DELAY", "5s")
 	vi.SetDefault("SHUTDOWN_TIMEOUT", "30s")
 
-	vi.SetDefault("TRACING_ENABLED", false)
 	vi.SetDefault("TRACING_ENDPOINT", "http://localhost:4318")
 	vi.SetDefault("TRACING_SAMPLE_RATIO", 1.0)
 
 	vi.SetDefault("PPROF_BLOCK_PROFILE_RATE", 0)
 	vi.SetDefault("PPROF_MUTEX_PROFILE_FRACTION", 0)
+
+	vi.SetDefault("AUTH_ENABLED", false)
+
+	vi.SetDefault("RATELIMIT_ENABLED", false)
 
 	vi.SetDefault("POSTGRES_HOST", "localhost")
 	vi.SetDefault("POSTGRES_PORT", "5432")

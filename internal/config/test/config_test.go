@@ -143,8 +143,6 @@ func setRequiredEnv(t *testing.T) {
 
 	t.Setenv("POSTGRES_USER", "app")
 	t.Setenv("POSTGRES_PASSWORD", secretValue)
-	t.Setenv("MINIO_ACCESS_KEY", "access")
-	t.Setenv("MINIO_SECRET_KEY", secretValue)
 }
 
 func TestLoadAppliesHTTPDefaults(t *testing.T) {

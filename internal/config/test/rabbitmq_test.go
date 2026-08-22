@@ -3,17 +3,34 @@ package config_test
 import (
 	"strings"
 	"testing"
-	"time"
 
 	. "gin-boilerplate/internal/config"
 )
+
+// brokerDetails is the whole shape an operator fills in to switch the broker on.
+// No RABBITMQ_* key carries a default: the values live in .env.example and in the
+// ConfigMap, where a reader can see them, rather than in a fallback inside Load.
+var brokerDetails = map[string]string{
+	"RABBITMQ_HOST":                 "rabbitmq",
+	"RABBITMQ_PORT":                 "5672",
+	"RABBITMQ_USER":                 "app",
+	"RABBITMQ_PASSWORD":             secretValue,
+	"RABBITMQ_VHOST":                "/",
+	"RABBITMQ_EXCHANGE":             "events",
+	"RABBITMQ_QUEUE":                "gin-boilerplate",
+	"RABBITMQ_PREFETCH":             "20",
+	"RABBITMQ_PUBLISH_TIMEOUT":      "5s",
+	"RABBITMQ_RECONNECT_BASE_DELAY": "1s",
+	"RABBITMQ_RECONNECT_MAX_DELAY":  "30s",
+}
 
 func TestAServiceWithoutABrokerStillBoots(t *testing.T) {
 	setRequiredEnv(t)
 
 	cfg, err := Load(version)
 	if err != nil {
-		t.Fatalf("Load: %v", err)
+		t.Fatalf("Load: %v: no RABBITMQ_* key may be demanded while the broker is off, or the "+
+			"broker becomes mandatory for everyone", err)
 	}
 
 	if cfg.RabbitMQ.Enabled {
@@ -22,56 +39,13 @@ func TestAServiceWithoutABrokerStillBoots(t *testing.T) {
 	}
 }
 
-func TestLoadAppliesRabbitMQDefaults(t *testing.T) {
-	setRequiredEnv(t)
-
-	cfg, err := Load(version)
-	if err != nil {
-		t.Fatalf("Load: %v: every RABBITMQ_* key that is required unconditionally needs a "+
-			"default, or the broker becomes mandatory for everyone", err)
-	}
-
-	if cfg.RabbitMQ.Port != "5672" {
-		t.Errorf("Port = %q, want %q", cfg.RabbitMQ.Port, "5672")
-	}
-	if cfg.RabbitMQ.Vhost != "/" {
-		t.Errorf("Vhost = %q, want %q", cfg.RabbitMQ.Vhost, "/")
-	}
-	if cfg.RabbitMQ.Prefetch != 20 {
-		t.Errorf("Prefetch = %d, want 20", cfg.RabbitMQ.Prefetch)
-	}
-
-	durations := []struct {
-		name string
-		got  time.Duration
-		want time.Duration
-	}{
-		{"PublishTimeout", cfg.RabbitMQ.PublishTimeout, 5 * time.Second},
-		{"ReconnectBaseDelay", cfg.RabbitMQ.ReconnectBaseDelay, time.Second},
-		{"ReconnectMaxDelay", cfg.RabbitMQ.ReconnectMaxDelay, 30 * time.Second},
-	}
-	for _, d := range durations {
-		if d.got != d.want {
-			t.Errorf("%s = %v, want %v", d.name, d.got, d.want)
-		}
-	}
-}
-
 func TestEnablingRabbitMQDemandsItsConnectionDetails(t *testing.T) {
-	filled := map[string]string{
-		"RABBITMQ_HOST":     "rabbitmq",
-		"RABBITMQ_USER":     "app",
-		"RABBITMQ_PASSWORD": secretValue,
-		"RABBITMQ_EXCHANGE": "events",
-		"RABBITMQ_QUEUE":    "gin-boilerplate",
-	}
-
-	for missing := range filled {
+	for missing := range brokerDetails {
 		t.Run(missing, func(t *testing.T) {
 			setRequiredEnv(t)
 			t.Setenv("RABBITMQ_ENABLED", "true")
 
-			for key, value := range filled {
+			for key, value := range brokerDetails {
 				if key == missing {
 					continue
 				}
@@ -93,16 +67,15 @@ func TestEnablingRabbitMQDemandsItsConnectionDetails(t *testing.T) {
 func TestAllTheConnectionDetailsTogetherAreEnough(t *testing.T) {
 	setRequiredEnv(t)
 	t.Setenv("RABBITMQ_ENABLED", "true")
-	t.Setenv("RABBITMQ_HOST", "rabbitmq")
-	t.Setenv("RABBITMQ_USER", "app")
-	t.Setenv("RABBITMQ_PASSWORD", secretValue)
-	t.Setenv("RABBITMQ_EXCHANGE", "events")
-	t.Setenv("RABBITMQ_QUEUE", "gin-boilerplate")
+
+	for key, value := range brokerDetails {
+		t.Setenv(key, value)
+	}
 
 	cfg, err := Load(version)
 	if err != nil {
-		t.Fatalf("Load: %v: this is the shape an operator is expected to fill in, so it has to "+
-			"be accepted without also demanding the keys that carry defaults", err)
+		t.Fatalf("Load: %v: this is the shape .env.example ships, so it has to be accepted "+
+			"exactly as written", err)
 	}
 
 	if !cfg.RabbitMQ.Enabled {

@@ -16,8 +16,6 @@ import (
 
 type Shutdown func(context.Context) error
 
-func noop(context.Context) error { return nil }
-
 func Setup(
 	ctx context.Context,
 	cfg config.TracingConfig,
