@@ -15,6 +15,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcminio "github.com/testcontainers/testcontainers-go/modules/minio"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+	tcrabbitmq "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
 	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
 
 	. "gin-boilerplate/internal/app"
@@ -27,7 +28,21 @@ const (
 	minioKey = "minioadmin"
 	minioSec = "minioadmin"
 	bucket   = "boilerplate"
+
+	brokerUser = "app"
+	brokerPass = "integration-only"
+	exchange   = "boilerplate"
+	queue      = "boilerplate.integration"
 )
+
+// endpoints carries what the containers hand back. A positional list of seven
+// strings is one transposition away from a test that fails for the wrong reason.
+type endpoints struct {
+	pgHost, pgPort string
+	rdHost, rdPort string
+	rbHost, rbPort string
+	minio          string
+}
 
 var live config.Config
 
@@ -84,6 +99,15 @@ func startDependencies(ctx context.Context) (config.Config, func(), error) {
 	}
 	terminators = append(terminators, terminate(mn))
 
+	rb, err := tcrabbitmq.Run(ctx, "rabbitmq:4.1-alpine",
+		tcrabbitmq.WithAdminUsername(brokerUser),
+		tcrabbitmq.WithAdminPassword(brokerPass),
+	)
+	if err != nil {
+		return fail(fmt.Errorf("rabbitmq: %w", err))
+	}
+	terminators = append(terminators, terminate(rb))
+
 	pgHost, pgPort, err := hostPort(ctx, pg, "5432/tcp")
 	if err != nil {
 		return fail(err)
@@ -96,8 +120,17 @@ func startDependencies(ctx context.Context) (config.Config, func(), error) {
 	if err != nil {
 		return fail(err)
 	}
+	rbHost, rbPort, err := hostPort(ctx, rb, "5672/tcp")
+	if err != nil {
+		return fail(err)
+	}
 
-	return baseConfig(pgHost, pgPort, rdHost, rdPort, mnHost+":"+mnPort), stop, nil
+	return baseConfig(endpoints{
+		pgHost: pgHost, pgPort: pgPort,
+		rdHost: rdHost, rdPort: rdPort,
+		rbHost: rbHost, rbPort: rbPort,
+		minio: mnHost + ":" + mnPort,
+	}), stop, nil
 }
 
 func terminate(c testcontainers.Container) func() {
@@ -121,7 +154,7 @@ func hostPort(ctx context.Context, c testcontainers.Container, port string) (str
 	return host, mapped.Port(), nil
 }
 
-func baseConfig(pgHost, pgPort, rdHost, rdPort, minioEndpoint string) config.Config {
+func baseConfig(e endpoints) config.Config {
 	return config.Config{
 		App: config.AppConfig{
 			Name: "gin-boilerplate", Version: "integration",
@@ -144,22 +177,35 @@ func baseConfig(pgHost, pgPort, rdHost, rdPort, minioEndpoint string) config.Con
 		Shutdown: config.ShutdownConfig{DrainDelay: 0, Timeout: 10 * time.Second},
 		Tracing:  config.TracingConfig{Endpoint: "http://127.0.0.1:4318", SampleRatio: 1},
 		Postgres: config.PostgresConfig{
-			Host: pgHost, Port: pgPort, Name: dbName, User: dbUser,
+			Host: e.pgHost, Port: e.pgPort, Name: dbName, User: dbUser,
 			Password: config.Secret(dbPass), SSLMode: "disable",
 			MaxOpenConnections: 5, MaxIdleConnections: 2,
 			ConnectionMaxLifeTime: time.Minute,
 		},
 		Redis: config.RedisConfig{
 			Enabled: true,
-			Host:    rdHost, Port: rdPort,
+			Host:    e.rdHost, Port: e.rdPort,
 			DialTimeout:  0,
 			ReadTimeout:  0,
 			WriteTimeout: 0,
 			PoolSize:     0,
 		},
+		RabbitMQ: config.RabbitConfig{
+			Enabled: true,
+			Host:    e.rbHost, Port: e.rbPort,
+			User:               brokerUser,
+			Password:           config.Secret(brokerPass),
+			Vhost:              "/",
+			Exchange:           exchange,
+			Queue:              queue,
+			Prefetch:           10,
+			PublishTimeout:     5 * time.Second,
+			ReconnectBaseDelay: 100 * time.Millisecond,
+			ReconnectMaxDelay:  time.Second,
+		},
 		Minio: config.MinioConfig{
 			Enabled:  true,
-			Endpoint: minioEndpoint, AccessKey: minioKey,
+			Endpoint: e.minio, AccessKey: minioKey,
 			SecretKey: config.Secret(minioSec), Bucket: bucket, UseSSL: "false",
 		},
 	}
@@ -179,7 +225,7 @@ func TestNewReachesEveryDependency(t *testing.T) {
 		t.Errorf("status = %q, want %q (checks: %+v)", report.Status, health.StatusUp, report.Checks)
 	}
 
-	want := map[string]bool{"postgres": false, "redis": false, "minio": false}
+	want := map[string]bool{"postgres": false, "redis": false, "rabbitmq": false, "minio": false}
 	for _, c := range report.Checks {
 		want[c.Name] = true
 		if c.Status != health.StatusUp {
@@ -218,6 +264,10 @@ func TestShutdownReleasesEveryConnection(t *testing.T) {
 	}
 	if err := conns.Redis().Ping(ctx).Err(); err == nil {
 		t.Error("the Redis client still answers after Shutdown: its Close was registered but never ran")
+	}
+	if _, err := conns.Rabbit().Channel(); err == nil {
+		t.Error("the RabbitMQ connection still opens channels after Shutdown: " +
+			"its Close was registered but never ran")
 	}
 }
 
