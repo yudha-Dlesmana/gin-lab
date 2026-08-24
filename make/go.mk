@@ -23,7 +23,7 @@ test-race:			## run unit test with the race detector
 INTEGRATION_PKGS := $(shell grep -rl '^//go:build integration' --include='*_test.go' . \
                     | xargs -n1 dirname | sort -u | sed 's|^\./||; s|^|./|')
 test-integration:	## run integration test against throwaway containers
-					go test -tags integration,$(BRIDGE_TAG) -count=1 -timeout 10m -v $(INTEGRATION_PKGS)
+					go test -tags integration,$(BRIDGE_TAG) -count=1 -timeout 10m $(INTEGRATION_PKGS)
 
 test-bench:			## measure publish round-trip against a throwaway broker
 					go test -tags integration,$(BRIDGE_TAG) -run '^$$' -bench 'BenchmarkPublish' -benchtime 200x ./internal/messaging/test

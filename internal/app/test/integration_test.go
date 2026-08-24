@@ -149,8 +149,16 @@ func baseConfig(pgHost, pgPort, rdHost, rdPort, minioEndpoint string) config.Con
 			MaxOpenConnections: 5, MaxIdleConnections: 2,
 			ConnectionMaxLifeTime: time.Minute,
 		},
-		Redis: config.RedisConfig{Host: rdHost, Port: rdPort},
+		Redis: config.RedisConfig{
+			Enabled: true,
+			Host:    rdHost, Port: rdPort,
+			DialTimeout:  0,
+			ReadTimeout:  0,
+			WriteTimeout: 0,
+			PoolSize:     0,
+		},
 		Minio: config.MinioConfig{
+			Enabled:  true,
 			Endpoint: minioEndpoint, AccessKey: minioKey,
 			SecretKey: config.Secret(minioSec), Bucket: bucket, UseSSL: "false",
 		},
