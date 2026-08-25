@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
-	"os/signal"
 	"strings"
 	"syscall"
 	"time"
+
+	"log/slog"
+	"os/signal"
 
 	"gin-boilerplate/internal/app"
 	"gin-boilerplate/internal/config"
@@ -21,6 +22,11 @@ import (
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 )
 
+// version is the build currently running. It is attached to every log line
+// and every trace so an error can be tied back to the release that produced
+// it.
+// It becomes AppConfig.Version, which is required, hence the "dev" default.
+// Image builds override it through -ldflags "-X main.version=...".
 var version = "dev"
 
 // @title						Gin Boilerplate API
@@ -32,7 +38,14 @@ var version = "dev"
 // @in							header
 // @name						Authorization
 // @description					JWT bearer token. Paste "Bearer <token>".
+
+// main runs the service. Failures from either the server or the migrations are
+// reported here as a single log line, then the process exits non-zero. os.Exit
+// is called only here because it bypasses every defer; cleanup therefore lives
+// in run and runMigrate.
 func main() {
+	// deploy/deployment.yaml pass "migrate" to apply pending migration before
+	// the server start, and is meant to be the only caller.
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if err := runMigrate(); err != nil {
 			slog.Error("fatal", slog.String("error", err.Error()))
@@ -42,13 +55,13 @@ func main() {
 		return
 	}
 
-	if err := run(); err != nil {
+	if err := runServer(); err != nil {
 		slog.Error("fatal", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func runServer() error {
 	cfg, err := config.Load(version)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
