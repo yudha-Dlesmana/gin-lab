@@ -11,7 +11,7 @@ Boilerplate for a RESTful service in Go. This repository provides infrastructure
 | Kubernetes | Deploy artifacts under `deploy/`, validated by kubeconform in CI |
 
 - Go 1.26.6, module `gin-boilerplate`
-- Latest release: `v0.1.0` (image di `ghcr.io/yudha-dlesmana/gin-boilerplate`)
+- Latest release: `v0.2.0` (image di `ghcr.io/yudha-dlesmana/gin-boilerplate`)
 
 ---
 
