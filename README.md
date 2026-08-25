@@ -1,19 +1,17 @@
 # Gin Boilerplate
 
-Boilerplate for a RESTfull service in Go.
+Boilerplate for a RESTful service in Go. This repository provides infrastructure, no business modules are included.
 
 | Component | Role |
 | --- | --- |
 | Gin | HTTP framework; two separate engines - public and admin |
-| Postgres, Redis, MinIO | Required. Dialed at startup; the process exits if any is unreachable.|
-| RabbitMQ | Optional (`RABBITMQ_ENABLED`)|
-| OpenTelemetry, prometheus | Cross-cutting; OTLP/HTTP traces, private Prometheus registry on the admin port |
+| Postgres | Required. Dialed at startup; the process exits if unreachable. |
+| Redis, MinIO, RabbitMQ | Optional (`REDIS_ENABLED`, `MINIO_ENABLED`, `RABBITMQ_ENABLED`) |
+| OpenTelemetry, prometheus | Cross-cutting, always on; OTLP/HTTP traces, private Prometheus registry on the admin port |
 | Kubernetes | Deploy artifacts under `deploy/`, validated by kubeconform in CI |
 
-Isinya infrastruktur saja — belum ada modul bisnis. `internal/app/modules.go` sengaja mengembalikan `api: []router.Registrar{}` dan `messageHandlers()` map kosong. Itu dua tempat kamu menempel kode pertama.
-
 - Go 1.26.6, module `gin-boilerplate`
-- Versi terakhir: `v0.1.0` (image di `ghcr.io/yudha-dlesmana/gin-boilerplate`)
+- Latest release: `v0.1.0` (image di `ghcr.io/yudha-dlesmana/gin-boilerplate`)
 
 ---
 
@@ -30,6 +28,7 @@ Isinya infrastruktur saja — belum ada modul bisnis. `internal/app/modules.go` 
 | `internal/http/bind` | terjemahan error validator jadi `apperror` |
 | `internal/http/reqctx` | request id & subject di `context.Context` |
 | `internal/apperror` | kode error domain + pemetaan ke status HTTP |
+| `internal/auth` | verifier JWT lewat JWKS, sekaligus health checker `jwks` |
 | `internal/infra` | dial Postgres (GORM/pgx), Redis, MinIO, RabbitMQ |
 | `internal/messaging` | koneksi self-healing, publisher confirm, consumer + DLQ |
 | `internal/health` | probe paralel, state draining |
@@ -43,25 +42,27 @@ Isinya infrastruktur saja — belum ada modul bisnis. `internal/app/modules.go` 
 | `deploy` | manifest Kubernetes |
 | `make` | target Makefile per topik |
 
+Setiap paket punya subfolder `test/` — lihat [Letak test](#letak-test).
+
 ---
 
 ## Dua port
 
 Service membuka dua listener. Ini bukan detail kosmetik — port admin **tidak boleh** diekspos ke publik.
 
-**Port publik (`PORT`, default 4000)**
+**Port publik (`PORT`, default 4041)**
 
 - `/api/v1/...` — modulmu
 - `/` dan `/swagger/*any` — hanya saat `ENV=development`
 
-**Port admin (`ADMIN_PORT`, default 4001)**
+**Port admin (`ADMIN_PORT`, default 4040)**
 
 - `GET /health/live` — selalu `{"status":"up"}` selama proses hidup
 - `GET /health/ready` — cek semua dependency paralel, timeout 2s, `503` kalau ada yang `down` atau saat draining
 - `GET /metrics` — Prometheus
 - `GET /debug/pprof/...` — index, cmdline, profile, symbol, trace, allocs, block, goroutine, heap, mutex, threadcreate
 
-Engine admin cuma pakai `Recovery()`. Tanpa auth, tanpa rate limit, tanpa trusted proxy. `Service` di `deploy/service.yaml` sengaja hanya mengekspos port `http`; metrics diambil PodMonitor langsung dari pod.
+Engine admin cuma pakai `Recovery()`. Tanpa auth, tanpa rate limit, tanpa trusted proxy. `Service` di `deploy/service.yaml` sengaja hanya mengekspos port `http`; metrics diambil PodMonitor langsung dari port `admin` di pod.
 
 ---
 
@@ -71,7 +72,7 @@ Engine admin cuma pakai `Recovery()`. Tanpa auth, tanpa rate limit, tanpa truste
 
 - Go 1.26+
 - Docker (untuk integration test lewat testcontainers, dan untuk `make image`)
-- Postgres, Redis, MinIO yang bisa dihubungi. RabbitMQ hanya kalau `RABBITMQ_ENABLED=true`
+- Postgres yang bisa dihubungi. Redis, MinIO, RabbitMQ hanya kalau `*_ENABLED=true`
 - Opsional: `air` (hot reload), `swag` (regen docs), `golangci-lint`, `migrate`, `kubeconform`
 
 Semua tool Go dipasang lewat `go install`:
@@ -87,43 +88,63 @@ go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
 
 ```sh
 cp .env.example .env
-# isi POSTGRES_USER, POSTGRES_PASSWORD, MINIO_ACCESS_KEY, MINIO_SECRET_KEY
+# isi POSTGRES_USER, POSTGRES_PASSWORD, dan kredensial infra yang kamu nyalakan
 make migrate-up
 make dev          # air, hot reload; atau: go run ./cmd/server
 ```
 
-Kalau `ENV=development`, buka `http://localhost:4000/` → redirect ke Swagger UI.
+Kalau `ENV=development`, buka `http://localhost:4041/` → redirect ke Swagger UI.
 
 Cek cepat:
 
 ```sh
-curl -s localhost:4001/health/ready | jq
-curl -s localhost:4001/metrics | head
+curl -s localhost:4040/health/ready | jq
+curl -s localhost:4040/metrics | head
 ```
 
 ### Target Makefile
 
 ```
 make help              # daftar target
-make check             # go build + go vet
-make test              # unit test
+make check             # go build + go vet + test-layout
+make test              # unit test (paket ./**/test saja)
 make test-race         # unit test + race detector
 make test-integration  # test bertag `integration`, pakai testcontainers
 make test-bench        # benchmark publish RabbitMQ
+make test-layout       # gagal kalau ada *_test.go di luar folder test/
 make lint              # golangci-lint (verify config + run)
 make docs              # regenerate ./docs dari anotasi swag
 make docs-check        # gagal kalau ./docs basi atau disunting tangan
-make manifests         # kubeconform atas deploy/
-make ci                # semua di atas, urutan sama seperti CI
+make manifests         # kubeconform atas deploy/ termasuk *.yaml.example
+make ci                # check, test-race, lint, manifests, docs-check
 make tidy              # go mod tidy
-make image             # docker build, tag = git describe
-make image-run         # jalankan image di network infra
+make image             # docker build, TAG = git describe --always --dirty
+make image-run         # jalankan image di network infra, .env + .env.docker
+make image-shell       # shell di dalam image
 make image-stop        # SIGTERM + tunggu drain 35s
 make migrate-create name=create_users_table
 make migrate-up / migrate-down / migrate-version
 ```
 
 `DB_URL` dirakit Makefile dari variabel `.env`, jadi target migrate jalan tanpa argumen tambahan.
+
+`make image-run` memakai dua env file: `.env` untuk nilainya, lalu `.env.docker` untuk menimpa host infra (`postgres`, `redis`, `rabbitmq`, `minio`, `jaeger`) dengan nama service di network Docker.
+
+### Letak test
+
+Semua file `_test.go` tinggal di subfolder `test/` milik paketnya, dan diuji dari luar paket (`package foo_test`). Yang butuh akses internal lewat `export_bridge.go` — file bertag build `testbridge` yang mengekspos identifier privat, jadi ia tidak pernah ikut build produksi:
+
+```go
+//go:build testbridge
+
+package router
+
+const APIBasePath = apiBasePath
+
+func NewEngine(opts Options) (*gin.Engine, error) { return newEngine(opts) }
+```
+
+Karena itu semua target test memakai `-tags testbridge`, dan `make test-layout` gagal kalau ada file test yang nyasar di luar `test/` — di sana bridge-nya tidak terjangkau.
 
 ---
 
@@ -136,7 +157,7 @@ MaxBody(HTTP_MAX_BODY_BYTES)
   └─ Timeout(HTTP_HANDLER_TIMEOUT)
        └─ gin.Engine
             ├─ RequestID          selalu
-            ├─ otelgin            kalau TRACING_ENABLED (path /swagger dilewati)
+            ├─ otelgin            kalau Options.Tracing (lihat catatan di Batas)
             ├─ Logger             selalu
             ├─ Metrics            selalu
             ├─ Recovery           selalu
@@ -206,7 +227,7 @@ Route publik dideklarasikan modul, bukan router — lihat bagian modul di bawah.
 
 ### Rate limit
 
-Aktif kalau `RATELIMIT_ENABLED=true`. Token bucket di Redis (`redis_rate`), kunci `SubjectOrIP(SERVICE_NAME)`: subject JWT kalau ada, kalau tidak client IP. Setiap respons membawa `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`; yang ditolak juga membawa `Retry-After`.
+Aktif kalau `RATELIMIT_ENABLED=true`, dan itu **menuntut `REDIS_ENABLED=true`** — config menolak start kalau tidak. Token bucket di Redis (`redis_rate`), kunci `SubjectOrIP(SERVICE_NAME)`: subject JWT kalau ada, kalau tidak client IP. Setiap respons membawa `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`; yang ditolak juga membawa `Retry-After`.
 
 Kalau Redis error, limiter **fail open** — request diteruskan, `ratelimit_degraded` naik jadi 1, dan satu baris warn dicatat sekali per transisi (bukan per request).
 
@@ -253,7 +274,7 @@ func (h *Handler) PublicRoutes() []string {
 }
 ```
 
-Router memverifikasi ini saat start: prefix ganda antar modul → panic, dan route yang diklaim publik tapi tidak pernah didaftarkan → panic. Salah ketik terdeteksi di boot, bukan saat produksi menolak trafik.
+Router memverifikasi ini saat start: prefix ganda antar modul → panic, entri tanpa method → panic, dan route yang diklaim publik tapi tidak pernah didaftarkan → panic. Salah ketik terdeteksi di boot, bukan saat produksi menolak trafik.
 
 **Binding & validasi.** Pakai `bind.Error` supaya error validator jadi envelope yang benar:
 
@@ -266,6 +287,8 @@ if err := c.ShouldBindJSON(&in); err != nil {
 ```
 
 `bind.Error` membedakan body kelebihan ukuran (`PAYLOAD_TOO_LARGE`), gagal validasi per-field (`VALIDATION_FAILED` + `details`), dan JSON rusak.
+
+Upload multipart dibatasi `MaxMultipartMemory` 1 MiB di memori — sisanya ke file sementara.
 
 **Handler pesan.** Kalau RabbitMQ aktif, isi `messageHandlers()` di `internal/app/modules.go`:
 
@@ -301,7 +324,10 @@ Beberapa aturan bersifat lintas-field:
 - `SHUTDOWN_DRAIN_DELAY` ≤ `SHUTDOWN_TIMEOUT`
 - `POSTGRES_MAX_IDLE_CONNECTIONS` ≤ `POSTGRES_MAX_OPEN_CONNECTIONS`
 - `RABBITMQ_RECONNECT_MAX_DELAY` ≥ `RABBITMQ_RECONNECT_BASE_DELAY`
+- `RATELIMIT_ENABLED=true` menuntut `REDIS_ENABLED=true` — limiter tidak punya tempat menyimpan bucket kalau Redis mati
 - **budget outbound**: `MAX_ATTEMPTS × TIMEOUT` ditambah seluruh backoff harus lebih kecil dari `HTTP_HANDLER_TIMEOUT`, supaya retry ke hulu tidak pernah menghabiskan deadline request yang memanggilnya
+
+Infra opsional divalidasi `required_if`: field `REDIS_*`, `MINIO_*`, `RABBITMQ_*` baru wajib kalau `*_ENABLED=true`. Dengan flag mati, nilainya boleh kosong sepenuhnya.
 
 `TRUSTED_PROXIES` menerima daftar CIDR; `0.0.0.0/0` dan `::/0` ditolak. Kosongkan kalau tidak ada proxy di depan.
 
@@ -309,7 +335,7 @@ Field rahasia bertipe `config.Secret`: `String()`, `GoString()`, dan `MarshalJSO
 
 Daftar lengkap variabel ada di [.env.example](.env.example). Grup besar: `HTTP_*`, `OUTBOUND_*`, `AUTH_*`, `RATELIMIT_*`, `SHUTDOWN_*`, `POSTGRES_*`, `REDIS_*`, `RABBITMQ_*`, `MINIO_*`, `TRACING_*`, `PPROF_*`.
 
-Fitur opsional default mati: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `RABBITMQ_ENABLED`, `TRACING_ENABLED` (default `false` di kode; `.env.example` menyalakan tracing untuk lokal).
+Fitur opsional default mati di kode: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` menyalakan semuanya untuk lokal. Tracing tidak punya flag — exporter selalu dipasang, jadi `TRACING_ENDPOINT` wajib valid.
 
 ---
 
@@ -319,31 +345,33 @@ Fitur opsional default mati: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `RABBITMQ_ENAB
 
 Baris akses dari `Logger()` memakai level warn untuk 5xx dan info untuk sisanya. Baris `error` untuk 5xx hanya keluar sekali, dari `response.Error`, lengkap dengan cause. Jadi satu request gagal menghasilkan tepat satu baris error — bukan dua.
 
-**Trace.** OTLP/HTTP ke `TRACING_ENDPOINT`, sampling rasio `TRACING_SAMPLE_RATIO`. Instrumentasi terpasang di HTTP masuk (otelgin), GORM (otelgorm), Redis (redisotel), HTTP keluar (otelhttp), dan RabbitMQ (header trace disuntik saat publish, diekstrak saat consume — jadi satu trace menyambung lintas broker).
+**Trace.** OTLP/HTTP ke `TRACING_ENDPOINT` (path `/v1/traces`), sampling `ParentBased(TraceIDRatioBased(TRACING_SAMPLE_RATIO))`. Instrumentasi terpasang di GORM (otelgorm), Redis (redisotel), HTTP keluar (otelhttp), dan RabbitMQ (header trace disuntik saat publish, diekstrak saat consume — jadi satu trace menyambung lintas broker). Untuk HTTP masuk lihat catatan otelgin di [Batas yang diketahui](#batas-yang-diketahui).
 
-Exporter dibungkus penghitung: `tracing_spans_exported_total{outcome}` memisahkan span yang berhasil dikirim dari yang ditolak. Ini penting karena kegagalan ekspor OTLP sifatnya senyap — tanpa metrik ini, collector mati terlihat sama persis dengan aplikasi sehat.
+Exporter dibungkus penghitung: `tracing_spans_exported_total{result}` memisahkan span yang berhasil dikirim dari yang ditolak. Ini penting karena kegagalan ekspor OTLP sifatnya senyap — tanpa metrik ini, collector mati terlihat sama persis dengan aplikasi sehat.
 
-**Metrik.** Registry sendiri (bukan `prometheus.DefaultRegisterer`), diekspos di port admin:
+**Metrik.** Registry sendiri (bukan `prometheus.DefaultRegisterer`), plus Go & process collector, diekspos di port admin:
 
-| Metrik | Arti |
-| --- | --- |
-| `http_request_duration_seconds` | histogram latensi request publik |
-| `http_requests_in_flight` | request yang sedang diproses |
-| `ratelimit_decisions_total{outcome}` | allow / deny / error / canceled |
-| `ratelimit_degraded` | 1 saat limiter fail open |
-| `tracing_spans_exported_total{outcome}` | span terkirim vs ditolak |
-| `app_feature_enabled{feature}` | 1 kalau auth/ratelimit/tracing/rabbitmq terpasang |
-| `messaging_published_total{outcome}` | hasil publish |
-| `messaging_consumed_total{outcome}` | hasil consume |
+| Metrik | Label | Arti |
+| --- | --- | --- |
+| `http_request_duration_seconds` | `method`, `path`, `status` | histogram latensi request publik |
+| `http_requests_in_flight` | — | request yang sedang diproses |
+| `ratelimit_decisions_total` | `result`: allow, deny, error, canceled | keputusan limiter |
+| `ratelimit_degraded` | — | 1 saat limiter fail open |
+| `tracing_spans_exported_total` | `result`: ok, error | span terkirim vs ditolak |
+| `app_feature_enabled` | `feature`: redis, rabbitmq, minio, auth, ratelimit | 1 kalau fitur terpasang di pod itu |
+| `messaging_published_total` | `result`: published, nacked, unroutable, failed | hasil publish |
+| `messaging_consumed_total` | `result`: handled, unhandled, rejected | hasil consume |
 
-`app_feature_enabled` menjawab pertanyaan yang sering muncul saat insiden: fitur ini benar-benar hidup di pod itu, atau config-nya salah?
+Label `path` memakai route template Gin, dan request yang tidak cocok route apa pun dicatat sebagai `unmatched` — jadi scan URL acak tidak meledakkan kardinalitas. Semua kombinasi label di atas di-pre-register dengan nilai 0, supaya `rate()` tidak buta di menit-menit awal.
+
+`app_feature_enabled` menjawab pertanyaan yang sering muncul saat insiden: fitur ini benar-benar hidup di pod itu, atau config-nya salah? `deploy/prometheusrule.yaml` sudah memuat alert atas metrik-metrik ini — fitur mati (`AuthDisabled`, `RedisDisabled`, dst.), limiter fail open, limiter tidak menghitung padahal aktif, ekspor span gagal, publish unroutable, dan consume yang terus dead-letter.
 
 **pprof.** Selalu ada di port admin. `PPROF_BLOCK_PROFILE_RATE` dan `PPROF_MUTEX_PROFILE_FRACTION` default 0 (mati) karena keduanya berbiaya runtime; nyalakan sementara saat investigasi.
 
 Catatan: `/debug/pprof/profile` dan `/debug/pprof/trace` berjalan default 30 detik, sementara `HTTP_WRITE_TIMEOUT` 20 detik. Minta durasi yang lebih pendek:
 
 ```sh
-curl -o cpu.pprof 'localhost:4001/debug/pprof/profile?seconds=15'
+curl -o cpu.pprof 'localhost:4040/debug/pprof/profile?seconds=15'
 ```
 
 ---
@@ -356,7 +384,7 @@ Aktif kalau `RABBITMQ_ENABLED=true`.
 
 **Topologi** dideklarasikan saat connect: exchange utama, queue utama, plus dead letter `<exchange>.dlq` / `<queue>.dlq`.
 
-**Publish** memakai publisher confirm dan mendengarkan `Return` — pesan yang tidak routable dihitung sebagai kegagalan, bukan sukses diam-diam. Timeout per publish: `RABBITMQ_PUBLISH_TIMEOUT`.
+**Publish** memakai publisher confirm dan mendengarkan `Return` — pesan yang tidak routable dihitung sebagai kegagalan (`unroutable`), bukan sukses diam-diam. Timeout per publish: `RABBITMQ_PUBLISH_TIMEOUT`.
 
 **Consume** memakai prefetch `RABBITMQ_PREFETCH`. Setiap pesan dijalankan dengan timeout handler 30 detik dan span consumer yang menyambung ke trace milik publisher.
 
@@ -394,7 +422,9 @@ Karena validasi budget outbound di config, kombinasi retry × timeout tidak akan
 2. consumer RabbitMQ dihentikan dan menunggu handler in-flight
 3. tunggu `SHUTDOWN_DRAIN_DELAY` — jeda supaya load balancer sempat mencabut pod dari rotasi sebelum listener ditutup
 4. `Shutdown` server publik lalu server admin
-5. semua closer dijalankan **terbalik** dari urutan pendaftaran: tracing flush, publisher, rabbit, auth, redis, postgres
+5. semua closer dijalankan **terbalik** dari urutan pendaftaran (tracing → postgres → redis → rabbit → auth → publisher), jadi eksekusinya: publisher, auth, rabbit, redis, postgres, dan flush tracing paling akhir — supaya span dari langkah-langkah shutdown sebelumnya masih terkirim
+
+MinIO tidak punya closer: kliennya stateless, tidak ada pool yang perlu ditutup.
 
 Di Kubernetes, `terminationGracePeriodSeconds: 45` harus lebih besar dari `SHUTDOWN_TIMEOUT` (30s). Untuk container lokal, `make image-stop` memakai `docker stop -t 35`.
 
@@ -409,7 +439,7 @@ make migrate-up                 # CLI golang-migrate, untuk lokal
 ./server migrate                # subcommand binary, dipakai init container
 ```
 
-Keduanya membaca skema yang sama. `./server migrate` memakai config yang sama dengan server, jadi init container di `deploy/deployment.yaml` cukup memakai `envFrom` yang identik — tidak ada DSN kedua yang bisa melenceng.
+Keduanya membaca skema yang sama. `./server migrate` memakai config yang sama dengan server, jadi init container di `deploy/deployment.yaml` cukup memakai `envFrom` yang identik — tidak ada DSN kedua yang bisa melenceng. DSN-nya di-rewrite ke skema `pgx5://` supaya golang-migrate memakai driver pgx yang sama dengan aplikasi.
 
 Buat migrasi baru:
 
@@ -423,17 +453,19 @@ make migrate-create name=create_users_table
 
 ## Deploy
 
-Manifest di `deploy/`: `deployment.yaml`, `service.yaml`, `configmap.example.yaml`, `secret.yaml.example`, `pdb.yaml`, `podmonitor.yaml`, `prometheusrule.yaml`.
+Manifest di `deploy/`: `deployment.yaml`, `service.yaml`, `configmap.yaml.example`, `secret.yaml.example`, `pdb.yaml`, `podmonitor.yaml`, `prometheusrule.yaml`.
 
 `configmap.yaml` dan `secret.yaml` **tidak** dilacak git. Salin dari file `.example`:
 
 ```sh
-cp deploy/configmap.example.yaml deploy/configmap.yaml
+cp deploy/configmap.yaml.example deploy/configmap.yaml
 cp deploy/secret.yaml.example deploy/secret.yaml
 # isi placeholder <...>: host DB, JWKS, CIDR ingress, kredensial
 ```
 
 Nilai kosong di ConfigMap tidak sama dengan "tidak diset" — viper akan membacanya sebagai string kosong dan validasi gagal. Isi atau hapus barisnya.
+
+`Service` bertipe NodePort (`30040` → port `http`), jadi manifest ini jalan langsung di kind tanpa Ingress. `kind.yaml` memetakan `30040` di node ke `4041` di host.
 
 Kredensial pull GHCR (image-nya privat kecuali kamu mengubahnya):
 
@@ -456,8 +488,8 @@ Verifikasi:
 
 ```sh
 kubectl logs deploy/gin-boilerplate -c migrate      # "schema migrated" atau "schema already up to date"
-kubectl port-forward deploy/gin-boilerplate 4001:4001
-curl -s localhost:4001/health/ready | jq
+kubectl port-forward deploy/gin-boilerplate 4040:4040
+curl -s localhost:4040/health/ready | jq
 ```
 
 Rollback:
@@ -468,7 +500,7 @@ kubectl rollout undo deploy/gin-boilerplate
 
 Migrasi tidak ikut di-rollback. Tulis migrasi yang kompatibel mundur (tambah kolom nullable dulu, hapus di rilis berikutnya) kalau rollback harus aman.
 
-Manifest divalidasi `make manifests` (kubeconform, strict, skema Kubernetes 1.36.1 + katalog CRD untuk PodMonitor/PrometheusRule) dan ikut dijalankan di CI.
+Manifest divalidasi `make manifests` (kubeconform, strict, skema Kubernetes 1.36.1 + katalog CRD untuk PodMonitor/PrometheusRule) dan ikut dijalankan di CI. Berkas `*.yaml.example` disuapkan lewat stdin karena kubeconform memilih file berdasarkan ekstensi — tanpa itu, salah skema di template baru terasa setelah `kubectl apply`.
 
 Cluster lokal: `kind create cluster --config kind.yaml`.
 
@@ -476,12 +508,12 @@ Cluster lokal: `kind create cluster --config kind.yaml`.
 
 ## Rilis image
 
-Workflow `image.yml` berjalan pada tag `v*`:
+Workflow `image.yml` berjalan pada tag `v*`, dan juga di setiap PR (build + smoke test saja, tanpa push):
 
 1. build `linux/amd64`, jalankan sebentar, dan pastikan binary melaporkan versi yang sama dengan tag — versi disuntik lewat `-ldflags -X main.version`, jadi tag yang tidak nyambung akan tertangkap di sini
-2. build `linux/amd64,linux/arm64` dan push ke `ghcr.io/<repo>`
+2. hanya pada tag: build `linux/amd64,linux/arm64` dan push ke `ghcr.io/<repo>`
 
-Tag yang dihasilkan: `{{version}}`, `{{major}}.{{minor}}`, dan `sha-...`.
+Tag yang dihasilkan: `{{version}}`, `{{major}}.{{minor}}`, `pr-<n>`, dan `sha-...`.
 
 Image final: `alpine:3.24`, user non-root `10001`, root filesystem read-only, semua capability di-drop, hanya `/tmp` yang writable.
 
@@ -491,12 +523,12 @@ Image final: `alpine:3.24`, user non-root `10001`, root filesystem read-only, se
 
 | Workflow | Kapan | Isi |
 | --- | --- | --- |
-| `ci.yml` | push ke main, PR | `make check`, `make test-race`, golangci-lint, `make docs-check`, `make manifests`, docker build |
+| `ci.yml` (job `ci`) | push ke main, PR | `make check`, `make test-race`, golangci-lint-action, `make docs-check`, `make manifests`, docker build (tanpa push) |
 | `ci.yml` (job `integration`) | push ke main, PR | `make test-integration` — testcontainers Postgres/Redis/MinIO/RabbitMQ asli |
-| `image.yml` | tag `v*`, PR, manual | build multi-arch + smoke test versi + push GHCR |
+| `image.yml` | tag `v*`, PR, manual | build multi-arch + smoke test versi + push GHCR (hanya pada tag) |
 | `security.yml` | Senin 02:00, PR, manual | `govulncheck ./...` |
 
-`make ci` menjalankan urutan yang sama di lokal.
+`make ci` menjalankan urutan yang sama di lokal, kecuali lint yang di CI dijalankan `golangci-lint-action` alih-alih `make lint`.
 
 `docs-check` gagal kalau `docs/` tidak identik dengan hasil regenerasi — spec OpenAPI selalu berasal dari anotasi, tidak pernah disunting tangan.
 
@@ -505,8 +537,10 @@ Image final: `alpine:3.24`, user non-root `10001`, root filesystem read-only, se
 ## Batas yang diketahui
 
 - Belum ada modul bisnis. `api` dan `messageHandlers()` kosong secara sengaja.
-- Postgres, Redis, dan MinIO wajib. Ketiganya di-dial saat boot dan kegagalannya menghentikan startup; hanya RabbitMQ yang benar-benar opsional.
-- Tidak ada Ingress, HPA, atau NetworkPolicy di `deploy/`. `PodDisruptionBudget` ada.
+- **otelgin belum terpasang.** `router.Options` punya field `Tracing bool`, tapi `app.New` tidak pernah mengisinya, jadi nilainya selalu `false` dan middleware otelgin tidak ikut dipasang. Trace tetap terbentuk untuk GORM, Redis, HTTP keluar, dan RabbitMQ, tapi belum ada span server untuk request masuk.
+- Postgres wajib; dial-nya di boot dan kegagalannya menghentikan startup. Redis, MinIO, RabbitMQ opsional lewat `*_ENABLED` — tapi kalau dinyalakan, gagal dial juga menghentikan startup (kecuali RabbitMQ setelah start pertama, yang di-redial supervisor).
+- Tracing tidak bisa dimatikan lewat config. Exporter selalu dipasang; kalau collector tidak ada, kegagalannya terlihat di `tracing_spans_exported_total{result="error"}`.
+- Tidak ada Ingress, HPA, atau NetworkPolicy di `deploy/`. `PodDisruptionBudget` ada, `Service` masih NodePort.
 - Tidak ada retry di sisi consumer: handler gagal langsung ke DLQ.
 - Rate limit fail open. Kalau kebijakanmu menuntut fail closed, ubah cabang error di `internal/http/middleware/ratelimit.go`.
 - Swagger UI hanya hidup di `ENV=development`.

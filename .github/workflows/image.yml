@@ -24,6 +24,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: README states the version being released
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "$TAG" in
+           *-*) echo "prerelease $TAG, skipping README version check"; exit 0 ;;
+          esac
+          have=$(grep -m1 'Latest release:' README.md | cut -d '`' -f2)
+          echo "README: ${have:-<not found>}"
+          echo "tag:  $TAG"
+          test -n "$have" || { echo "::error::README.md has no 'Latest release:' line"; exit 1; }
+          test "$have" = "$TAG" || { echo "::error::README.md says $have, tag is $TAG"; exit 1; }
 
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
