@@ -60,7 +60,11 @@ func main() {
 }
 
 func runServer(cfg config.Config) error {
-	startupCtx, cancel := context.WithTimeout(context.Background(), cfg.Startup.Timeout)
+	ctx, stop := signal.NotifyContext(context.Background(),
+		os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	startupCtx, cancel := context.WithTimeout(ctx, cfg.Startup.Timeout)
 	defer cancel()
 
 	a, err := app.New(startupCtx, cfg)
@@ -79,10 +83,6 @@ func runServer(cfg config.Config) error {
 			srvErr <- err
 		}
 	}()
-
-	ctx, stop := signal.NotifyContext(context.Background(),
-		os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	var runErr error
 	select {
