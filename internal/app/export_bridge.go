@@ -67,10 +67,11 @@ func NewApp(s AppSpec) *App {
 	}
 }
 
-func (a *App) Server() *http.Server    { return a.server }
-func (a *App) Admin() *http.Server     { return a.admin }
-func (a *App) Closers() []func() error { return a.closers }
-func (a *App) Health() *health.Service { return a.health }
+func (a *App) Server() *http.Server             { return a.server }
+func (a *App) Admin() *http.Server              { return a.admin }
+func (a *App) Closers() []func() error          { return a.closers }
+func (a *App) Health() *health.Service          { return a.health }
+func (a *App) Listen(ctx context.Context) error { return a.listen(ctx) }
 
 func (a *App) Connect(ctx context.Context, cfg config.Config) (*connections, error) {
 	return a.connect(ctx, cfg)

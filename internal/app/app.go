@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 
 	"slices"
@@ -28,6 +29,8 @@ type App struct {
 	health     *health.Service
 	drainDelay time.Duration
 	consumer   *messaging.Consumer
+	ln         net.Listener
+	adminLn    net.Listener
 }
 
 func New(ctx context.Context, cfg config.Config) (*App, error) {
@@ -90,6 +93,10 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 		cfg.Http,
 	)
 
+	if err := a.listen(ctx); err != nil {
+		return nil, a.abort(fmt.Errorf("listen: %w", err))
+	}
+
 	return a, nil
 }
 
@@ -106,10 +113,33 @@ func newServer(addr string, h http.Handler, cfg config.HttpConfig) *http.Server 
 	}
 }
 
-func serve(s *http.Server) error {
-	if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+func serve(s *http.Server, l net.Listener) error {
+	if err := s.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	return nil
+}
+
+func (a *App) listen(ctx context.Context) error {
+	var lc net.ListenConfig
+
+	ln, err := lc.Listen(ctx, "tcp", a.server.Addr)
+	if err != nil {
+		return err
+	}
+
+	adminLn, err := lc.Listen(ctx, "tcp", a.admin.Addr)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	a.ln, a.adminLn = ln, adminLn
+
+	a.closers = append(a.closers,
+		func() error { _ = ln.Close(); return nil },
+		func() error { _ = adminLn.Close(); return nil },
+	)
+
 	return nil
 }
 
@@ -118,8 +148,9 @@ func (a *App) Run() error {
 	if a.consumer != nil {
 		a.consumer.Start(context.Background())
 	}
-	go func() { errc <- serve(a.admin) }()
-	go func() { errc <- serve(a.server) }()
+	go func() { errc <- serve(a.admin, a.adminLn) }()
+	go func() { errc <- serve(a.server, a.ln) }()
+
 	return <-errc
 }
 

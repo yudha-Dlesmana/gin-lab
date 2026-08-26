@@ -19,11 +19,12 @@ import (
 
 type Config struct {
 	App       AppConfig
+	Startup   StartupConfig
+	Shutdown  ShutdownConfig
 	Http      HttpConfig
 	Outbound  OutboundConfig
 	Tracing   TracingConfig
 	Profiling ProfilingConfig
-	Shutdown  ShutdownConfig
 	Auth      AuthConfig
 	RateLimit RateLimitConfig
 	Postgres  PostgresConfig
@@ -39,6 +40,13 @@ type AppConfig struct {
 	LogLevel  string `mapstructure:"LOG_LEVEL" validate:"required,oneof=debug info warn error"`
 	Port      string `mapstructure:"PORT" validate:"required,numeric"`
 	AdminPort string `mapstructure:"ADMIN_PORT" validate:"required,numeric,nefield=Port"`
+}
+type StartupConfig struct {
+	Timeout time.Duration `mapstructure:"STARTUP_TIMEOUT" validate:"required,gtedur=1s"`
+}
+type ShutdownConfig struct {
+	DrainDelay time.Duration `mapstructure:"SHUTDOWN_DRAIN_DELAY" validate:"gtedur=0s,ltefield=Timeout"`
+	Timeout    time.Duration `mapstructure:"SHUTDOWN_TIMEOUT" validate:"required,gtedur=1s"`
 }
 type HttpConfig struct {
 	ReadHeaderTimeout time.Duration `mapstructure:"HTTP_READ_HEADER_TIMEOUT" validate:"required,gtedur=1s,ltefield=ReadTimeout"`
@@ -56,10 +64,6 @@ type OutboundConfig struct {
 	RetryBaseDelay  time.Duration `mapstructure:"OUTBOUND_RETRY_BASE_DELAY" validate:"required,gtedur=10ms"`
 	BreakerFailures uint32        `mapstructure:"OUTBOUND_BREAKER_FAILURES" validate:"gte=1"`
 	BreakerReset    time.Duration `mapstructure:"OUTBOUND_BREAKER_RESET" validate:"required,gtedur=1s"`
-}
-type ShutdownConfig struct {
-	DrainDelay time.Duration `mapstructure:"SHUTDOWN_DRAIN_DELAY" validate:"gtedur=0s,ltefield=Timeout"`
-	Timeout    time.Duration `mapstructure:"SHUTDOWN_TIMEOUT" validate:"required,gtedur=1s"`
 }
 type TracingConfig struct {
 	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required,http_url"`
@@ -250,6 +254,8 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("PORT", "4041")
 	vi.SetDefault("ADMIN_PORT", "4040")
 
+	vi.SetDefault("STARTUP_TIMEOUT", "10s")
+
 	vi.SetDefault("HTTP_READ_HEADER_TIMEOUT", "5s")
 	vi.SetDefault("HTTP_READ_TIMEOUT", "15s")
 	vi.SetDefault("HTTP_WRITE_TIMEOUT", "20s")
@@ -300,6 +306,13 @@ func Load(version string) (Config, error) {
 			Port:      vi.GetString("PORT"),
 			AdminPort: vi.GetString("ADMIN_PORT"),
 		},
+		Startup: StartupConfig{
+			Timeout: vi.GetDuration("STARTUP_TIMEOUT"),
+		},
+		Shutdown: ShutdownConfig{
+			DrainDelay: vi.GetDuration("SHUTDOWN_DRAIN_DELAY"),
+			Timeout:    vi.GetDuration("SHUTDOWN_TIMEOUT"),
+		},
 		Http: HttpConfig{
 			ReadHeaderTimeout: vi.GetDuration("HTTP_READ_HEADER_TIMEOUT"),
 			ReadTimeout:       vi.GetDuration("HTTP_READ_TIMEOUT"),
@@ -316,10 +329,6 @@ func Load(version string) (Config, error) {
 			RetryBaseDelay:  vi.GetDuration("OUTBOUND_RETRY_BASE_DELAY"),
 			BreakerFailures: vi.GetUint32("OUTBOUND_BREAKER_FAILURES"),
 			BreakerReset:    vi.GetDuration("OUTBOUND_BREAKER_RESET"),
-		},
-		Shutdown: ShutdownConfig{
-			DrainDelay: vi.GetDuration("SHUTDOWN_DRAIN_DELAY"),
-			Timeout:    vi.GetDuration("SHUTDOWN_TIMEOUT"),
 		},
 		Profiling: ProfilingConfig{
 			BlockProfileRate:     vi.GetInt("PPROF_BLOCK_PROFILE_RATE"),
