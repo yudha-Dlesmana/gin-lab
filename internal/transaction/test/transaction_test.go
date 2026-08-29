@@ -1,4 +1,4 @@
-package infra_test
+package transaction_test
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	. "gin-boilerplate/internal/infra"
+	. "gin-boilerplate/internal/transaction"
 )
 
 func unreachableGorm(t *testing.T, database string) *gorm.DB {

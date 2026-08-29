@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gin-boilerplate/internal/infra"
+	"gin-boilerplate/internal/transaction"
 
 	"gorm.io/gorm"
 )
@@ -70,8 +71,8 @@ func TestARolledBackTransactionLeavesNothingBehind(t *testing.T) {
 
 	refused := errors.New("the closure refused to finish")
 
-	err := infra.NewTx(db).Run(ctx, func(ctx context.Context) error {
-		if err := infra.Conn(ctx, db).Exec(`INSERT INTO tx_rollback (id) VALUES ('a')`).Error; err != nil {
+	err := transaction.NewTx(db).Run(ctx, func(ctx context.Context) error {
+		if err := transaction.Conn(ctx, db).Exec(`INSERT INTO tx_rollback (id) VALUES ('a')`).Error; err != nil {
 			return err
 		}
 
@@ -92,8 +93,8 @@ func TestACommittedTransactionKeepsItsWrites(t *testing.T) {
 	db := livePostgres(t)
 	txTable(t, db, "tx_commit")
 
-	err := infra.NewTx(db).Run(ctx, func(ctx context.Context) error {
-		return infra.Conn(ctx, db).Exec(`INSERT INTO tx_commit (id) VALUES ('a')`).Error
+	err := transaction.NewTx(db).Run(ctx, func(ctx context.Context) error {
+		return transaction.Conn(ctx, db).Exec(`INSERT INTO tx_commit (id) VALUES ('a')`).Error
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -112,8 +113,8 @@ func TestTheAccessorInsideRunSeesTheTransactionAndThePoolDoesNot(t *testing.T) {
 	db := livePostgres(t)
 	txTable(t, db, "tx_seam")
 
-	err := infra.NewTx(db).Run(ctx, func(ctx context.Context) error {
-		conn := infra.Conn(ctx, db)
+	err := transaction.NewTx(db).Run(ctx, func(ctx context.Context) error {
+		conn := transaction.Conn(ctx, db)
 		if err := conn.Exec(`INSERT INTO tx_seam (id) VALUES ('a')`).Error; err != nil {
 			return err
 		}
