@@ -2,10 +2,11 @@ package infra
 
 import (
 	"context"
-	"gin-boilerplate/internal/config"
 
 	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
+
+	"gin-boilerplate/internal/config"
 )
 
 var redisTracingOptions = []redisotel.TracingOption{

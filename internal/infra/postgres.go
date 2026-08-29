@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"gin-boilerplate/internal/config"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -15,6 +14,8 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"gin-boilerplate/internal/config"
 )
 
 func NewPostgres(ctx context.Context, c config.PostgresConfig) (*gorm.DB, error) {

@@ -11,13 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/http/reqctx"
-	"gin-boilerplate/internal/http/response"
-
 	"github.com/gin-gonic/gin"
 
+	"gin-boilerplate/internal/apperror"
 	. "gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/http/reqctx"
+	"gin-boilerplate/internal/http/response"
 )
 
 const (

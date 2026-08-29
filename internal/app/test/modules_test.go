@@ -1,12 +1,12 @@
 package app_test
 
 import (
-	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/metrics"
 	"slices"
 	"testing"
 
 	. "gin-boilerplate/internal/app"
+	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/metrics"
 )
 
 func adminPrefixes(t *testing.T) []string {

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"gin-boilerplate/internal/config"
-
 	. "gin-boilerplate/internal/infra"
 )
 

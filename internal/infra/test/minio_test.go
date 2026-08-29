@@ -7,14 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	"gin-boilerplate/internal/config"
-
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"gin-boilerplate/internal/config"
 	. "gin-boilerplate/internal/infra"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 func fakeS3(t *testing.T) (*httptest.Server, *http.Header) {

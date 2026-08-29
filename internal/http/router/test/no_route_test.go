@@ -7,11 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/config"
-
 	"github.com/gin-gonic/gin"
 
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/config"
 	. "gin-boilerplate/internal/http/router"
 )
 

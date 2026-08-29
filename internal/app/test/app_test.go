@@ -8,10 +8,9 @@ import (
 	"testing"
 	"time"
 
+	. "gin-boilerplate/internal/app"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/health"
-
-	. "gin-boilerplate/internal/app"
 )
 
 func TestNewServerCarriesEveryHTTPSetting(t *testing.T) {

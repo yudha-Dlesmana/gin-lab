@@ -2,21 +2,23 @@ package router
 
 import (
 	"fmt"
-	_ "gin-boilerplate/docs"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
+
 	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/response"
 	"gin-boilerplate/internal/metrics"
-	"net/http"
-	"strings"
-	"time"
+
+	_ "gin-boilerplate/docs"
 
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
-	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
-
-	"github.com/gin-gonic/gin"
 )
 
 const apiBasePath = "/api/v1"

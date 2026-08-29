@@ -7,15 +7,14 @@ import (
 	"strconv"
 	"testing"
 
-	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/messaging"
-	"gin-boilerplate/internal/metrics"
-
 	"github.com/gin-gonic/gin"
 	"github.com/minio/minio-go/v7"
 	"github.com/redis/go-redis/v9"
 
 	. "gin-boilerplate/internal/app"
+	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/messaging"
+	"gin-boilerplate/internal/metrics"
 )
 
 var featureLine = regexp.MustCompile(`app_feature_enabled\{feature="([^"]*)"\} (\S+)`)

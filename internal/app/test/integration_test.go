@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/testcontainers/testcontainers-go"
+
+	. "gin-boilerplate/internal/app"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/health"
 
-	"github.com/testcontainers/testcontainers-go"
 	tcminio "github.com/testcontainers/testcontainers-go/modules/minio"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	tcrabbitmq "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
 	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
-
-	. "gin-boilerplate/internal/app"
 )
 
 const (

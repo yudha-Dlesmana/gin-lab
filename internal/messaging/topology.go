@@ -2,6 +2,7 @@ package messaging
 
 import (
 	"fmt"
+
 	"gin-boilerplate/internal/config"
 
 	amqp "github.com/rabbitmq/amqp091-go"

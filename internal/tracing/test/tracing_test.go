@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/config"
-
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
-	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
 
+	"gin-boilerplate/internal/config"
 	. "gin-boilerplate/internal/tracing"
+
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 )
 
 const flushBudget = 2 * time.Second

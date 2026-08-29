@@ -1,8 +1,9 @@
 package profiling
 
 import (
-	"gin-boilerplate/internal/config"
 	"runtime"
+
+	"gin-boilerplate/internal/config"
 )
 
 func Apply(cfg config.ProfilingConfig) {

@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/config"
 	"io"
 	"net/http"
 	"net/url"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/config"
 )
 
 const maxResponseBytes = 4 << 20

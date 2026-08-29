@@ -51,6 +51,15 @@ linters:
 formatters:
   enable:
     - gofmt
+    - gci
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(gin-boilerplate)
+        - alias
+        - blank
 
 run:
   build-tags:

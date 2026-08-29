@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	. "gin-boilerplate/internal/health"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 type fakeChecker struct {

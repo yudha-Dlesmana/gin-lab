@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"gin-boilerplate/internal/infra"
 	"gin-boilerplate/internal/transaction"
-
-	"gorm.io/gorm"
 )
 
 // livePostgres opens its own pool against the container started by TestMain, so

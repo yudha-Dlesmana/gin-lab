@@ -5,14 +5,15 @@ import (
 	"strings"
 	"testing"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/reqctx"
 
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func TestRequestIDFromContextReachesTheDownstream(t *testing.T) {

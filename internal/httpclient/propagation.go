@@ -1,9 +1,10 @@
 package httpclient
 
 import (
+	"net/http"
+
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/reqctx"
-	"net/http"
 )
 
 type requestIDTransport struct {

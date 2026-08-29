@@ -3,11 +3,12 @@ package response
 import (
 	"encoding/json"
 	"errors"
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/http/reqctx"
 	"log/slog"
 
 	"github.com/gin-gonic/gin"
+
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/http/reqctx"
 )
 
 type errorEnvelope struct {

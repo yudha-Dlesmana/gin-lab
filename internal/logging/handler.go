@@ -2,12 +2,13 @@ package logging
 
 import (
 	"context"
-	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/http/reqctx"
 	"log/slog"
 	"os"
 
 	"go.opentelemetry.io/otel/trace"
+
+	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/http/reqctx"
 )
 
 type ContextHandler struct {

@@ -3,8 +3,6 @@ package middleware
 import (
 	"errors"
 	"fmt"
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/http/response"
 	"log/slog"
 	"net"
 	"os"
@@ -12,6 +10,9 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/http/response"
 )
 
 func Recovery() gin.HandlerFunc {

@@ -5,11 +5,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"gin-boilerplate/internal/http/reqctx"
-
 	"github.com/gin-gonic/gin"
 
 	. "gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/http/reqctx"
 )
 
 func TestRequestIDGeneratesWhenAbsent(t *testing.T) {

@@ -1,10 +1,10 @@
 package middleware
 
 import (
-	"gin-boilerplate/internal/http/reqctx"
-
 	"github.com/gin-gonic/gin"
 	"github.com/rs/xid"
+
+	"gin-boilerplate/internal/http/reqctx"
 )
 
 const HeaderRequestID = "X-Request-Id"

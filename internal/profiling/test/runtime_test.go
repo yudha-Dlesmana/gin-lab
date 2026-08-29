@@ -2,13 +2,13 @@ package profiling_test
 
 import (
 	"runtime"
-	runtimepprof "runtime/pprof"
 	"testing"
 	"time"
 
 	"gin-boilerplate/internal/config"
-
 	. "gin-boilerplate/internal/profiling"
+
+	runtimepprof "runtime/pprof"
 )
 
 const contentionHold = 20 * time.Millisecond

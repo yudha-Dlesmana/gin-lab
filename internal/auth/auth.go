@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/config"
 	"log/slog"
 	"time"
 
 	"github.com/MicahParks/keyfunc/v3"
 	"github.com/golang-jwt/jwt/v5"
+
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/config"
 )
 
 const (

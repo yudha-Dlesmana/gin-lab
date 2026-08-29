@@ -10,12 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/metrics"
-
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis_rate/v10"
 
 	. "gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/metrics"
 )
 
 type fakeRecorder struct {

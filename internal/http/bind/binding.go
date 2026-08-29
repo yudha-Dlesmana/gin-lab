@@ -2,13 +2,15 @@ package bind
 
 import (
 	"errors"
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/validation"
 	"net/http"
 
 	"github.com/gin-gonic/gin/binding"
-	ut "github.com/go-playground/universal-translator"
 	"github.com/go-playground/validator/v10"
+
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/validation"
+
+	ut "github.com/go-playground/universal-translator"
 )
 
 var trans ut.Translator

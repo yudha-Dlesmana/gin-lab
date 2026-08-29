@@ -3,9 +3,9 @@ package metrics_test
 import (
 	"testing"
 
-	dto "github.com/prometheus/client_model/go"
-
 	. "gin-boilerplate/internal/metrics"
+
+	dto "github.com/prometheus/client_model/go"
 )
 
 func families(t *testing.T, m *Metrics, name string) []*dto.Metric {

@@ -5,10 +5,9 @@ import (
 	"log/slog"
 	"testing"
 
-	"gin-boilerplate/internal/http/reqctx"
-
 	"go.opentelemetry.io/otel/trace"
 
+	"gin-boilerplate/internal/http/reqctx"
 	. "gin-boilerplate/internal/logging"
 )
 

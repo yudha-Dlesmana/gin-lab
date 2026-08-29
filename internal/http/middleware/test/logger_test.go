@@ -10,12 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/logging"
-
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/trace"
 
 	. "gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/logging"
 )
 
 type capture struct {

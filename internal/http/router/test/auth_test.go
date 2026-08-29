@@ -10,14 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/logging"
-	"gin-boilerplate/internal/metrics"
-
 	"github.com/gin-gonic/gin"
 
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/config"
 	. "gin-boilerplate/internal/http/router"
+	"gin-boilerplate/internal/logging"
+	"gin-boilerplate/internal/metrics"
 )
 
 type stubVerifier struct {

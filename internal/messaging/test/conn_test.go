@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	amqp "github.com/rabbitmq/amqp091-go"
-
 	. "gin-boilerplate/internal/messaging"
+
+	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 const (

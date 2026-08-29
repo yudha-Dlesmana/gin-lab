@@ -7,9 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/health"
-
 	. "gin-boilerplate/internal/app"
+	"gin-boilerplate/internal/health"
 )
 
 // freePort reserves a port and hands it back released, which is the only way to

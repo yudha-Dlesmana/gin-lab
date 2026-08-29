@@ -2,9 +2,6 @@ package middleware
 
 import (
 	"context"
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/http/reqctx"
-	"gin-boilerplate/internal/http/response"
 	"log/slog"
 	"math"
 	"strconv"
@@ -13,6 +10,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis_rate/v10"
+
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/http/reqctx"
+	"gin-boilerplate/internal/http/response"
 )
 
 const (

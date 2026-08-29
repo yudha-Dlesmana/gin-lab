@@ -10,9 +10,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	dto "github.com/prometheus/client_model/go"
 
 	. "gin-boilerplate/internal/metrics"
+
+	dto "github.com/prometheus/client_model/go"
 )
 
 func series(t *testing.T, m *Metrics) map[string]*dto.Histogram {

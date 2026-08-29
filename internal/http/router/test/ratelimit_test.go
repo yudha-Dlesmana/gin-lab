@@ -7,13 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/http/middleware"
-	"gin-boilerplate/internal/metrics"
-
 	"github.com/go-redis/redis_rate/v10"
 
+	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/http/middleware"
 	. "gin-boilerplate/internal/http/router"
+	"gin-boilerplate/internal/metrics"
 )
 
 type stubLimiter struct {

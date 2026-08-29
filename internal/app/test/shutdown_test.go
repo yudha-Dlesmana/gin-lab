@@ -7,11 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/health"
-
 	"github.com/gin-gonic/gin"
 
 	. "gin-boilerplate/internal/app"
+	"gin-boilerplate/internal/health"
 )
 
 func statusOf(client *http.Client, url string) int {

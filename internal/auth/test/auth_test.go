@@ -17,12 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/config"
-
 	"github.com/golang-jwt/jwt/v5"
 
+	"gin-boilerplate/internal/apperror"
 	. "gin-boilerplate/internal/auth"
+	"gin-boilerplate/internal/config"
 )
 
 const (

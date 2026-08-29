@@ -2,8 +2,6 @@ package response_test
 
 import (
 	"errors"
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/http/reqctx"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/http/reqctx"
 	. "gin-boilerplate/internal/http/response"
 )
 

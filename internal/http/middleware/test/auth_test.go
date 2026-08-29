@@ -10,12 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/http/reqctx"
-
 	"github.com/gin-gonic/gin"
 
+	"gin-boilerplate/internal/apperror"
 	. "gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/http/reqctx"
 )
 
 type fakeVerifier struct {

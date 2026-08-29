@@ -7,9 +7,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-
 	"slices"
 	"time"
+
+	"github.com/gin-gonic/gin"
 
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/health"
@@ -18,8 +19,6 @@ import (
 	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/tracing"
-
-	"github.com/gin-gonic/gin"
 )
 
 type App struct {

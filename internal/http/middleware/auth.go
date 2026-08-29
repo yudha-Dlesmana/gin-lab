@@ -3,13 +3,14 @@ package middleware
 import (
 	"context"
 	"errors"
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/http/reqctx"
-	"gin-boilerplate/internal/http/response"
 	"log/slog"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/http/reqctx"
+	"gin-boilerplate/internal/http/response"
 )
 
 const (

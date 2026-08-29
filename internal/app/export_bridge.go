@@ -8,15 +8,15 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/minio/minio-go/v7"
+	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
+
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/router"
 	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/metrics"
-
-	"github.com/minio/minio-go/v7"
-	"github.com/redis/go-redis/v9"
-	"gorm.io/gorm"
 )
 
 // Reaches the package internals from the out-of-package tests in ./test.

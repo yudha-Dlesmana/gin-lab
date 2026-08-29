@@ -1,12 +1,13 @@
 package middleware
 
 import (
-	"gin-boilerplate/internal/http/reqctx"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"gin-boilerplate/internal/http/reqctx"
 )
 
 func Logger() gin.HandlerFunc {

@@ -1,12 +1,13 @@
 package metrics
 
 import (
-	"gin-boilerplate/internal/http/reqctx"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"gin-boilerplate/internal/http/reqctx"
 )
 
 func (m *Metrics) Middleware() gin.HandlerFunc {

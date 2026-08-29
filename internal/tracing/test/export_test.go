@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"gin-boilerplate/internal/config"
-
 	. "gin-boilerplate/internal/tracing"
 )
 

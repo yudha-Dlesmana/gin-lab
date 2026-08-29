@@ -2,12 +2,13 @@ package middleware
 
 import (
 	"context"
-	"gin-boilerplate/internal/http/reqctx"
-	"gin-boilerplate/internal/http/response"
 	"net/http"
 	"time"
 
 	"github.com/rs/xid"
+
+	"gin-boilerplate/internal/http/reqctx"
+	"gin-boilerplate/internal/http/response"
 )
 
 func Timeout(next http.Handler, d time.Duration) http.Handler {

@@ -2,11 +2,12 @@ package infra
 
 import (
 	"context"
-	"gin-boilerplate/internal/config"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
+	"gin-boilerplate/internal/config"
 )
 
 func NewMinio(ctx context.Context, c config.MinioConfig) (*minio.Client, error) {

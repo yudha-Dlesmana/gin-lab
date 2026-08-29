@@ -9,12 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"gin-boilerplate/internal/validation"
-
 	"github.com/gin-gonic/gin"
-	ut "github.com/go-playground/universal-translator"
 	"github.com/go-playground/validator/v10"
 	"github.com/spf13/viper"
+
+	"gin-boilerplate/internal/validation"
+
+	ut "github.com/go-playground/universal-translator"
 )
 
 type Config struct {

@@ -7,7 +7,6 @@ import (
 
 	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/config"
-
 	. "gin-boilerplate/internal/httpclient"
 )
 

@@ -5,13 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/http/bind"
-	"gin-boilerplate/internal/http/middleware"
-	"gin-boilerplate/internal/http/response"
-	"gin-boilerplate/internal/logging"
-	"gin-boilerplate/internal/metrics"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -26,10 +19,18 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/http/bind"
+	"gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/http/response"
 	. "gin-boilerplate/internal/http/router"
+	"gin-boilerplate/internal/logging"
+	"gin-boilerplate/internal/metrics"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 type fakeModule struct {

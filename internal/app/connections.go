@@ -4,13 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/infra"
-	"gin-boilerplate/internal/messaging"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
+
+	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/infra"
+	"gin-boilerplate/internal/messaging"
 )
 
 type connections struct {

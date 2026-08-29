@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/testcontainers/testcontainers-go"
+
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/http/reqctx"
 	"gin-boilerplate/internal/infra"
+	. "gin-boilerplate/internal/messaging"
 
 	amqp "github.com/rabbitmq/amqp091-go"
-	"github.com/testcontainers/testcontainers-go"
 	tcrabbitmq "github.com/testcontainers/testcontainers-go/modules/rabbitmq"
-
-	. "gin-boilerplate/internal/messaging"
 )
 
 const (

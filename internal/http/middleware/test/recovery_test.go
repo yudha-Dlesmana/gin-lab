@@ -1,7 +1,6 @@
 package middleware_test
 
 import (
-	"gin-boilerplate/internal/apperror"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"gin-boilerplate/internal/apperror"
 	. "gin-boilerplate/internal/http/middleware"
 )
 

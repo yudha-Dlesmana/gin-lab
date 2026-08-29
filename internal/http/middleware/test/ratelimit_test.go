@@ -9,13 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/apperror"
-	"gin-boilerplate/internal/http/reqctx"
-
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis_rate/v10"
 
+	"gin-boilerplate/internal/apperror"
 	. "gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/http/reqctx"
 )
 
 type fakeLimiter struct {

@@ -4,21 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
+	"os/signal"
 	"strings"
 	"syscall"
 
-	"log/slog"
-	"os/signal"
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 
 	"gin-boilerplate/internal/app"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/logging"
 	"gin-boilerplate/migrations"
 
-	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
-	"github.com/golang-migrate/migrate/v4/source/iofs"
 )
 
 var version = "dev"
@@ -35,27 +35,23 @@ var version = "dev"
 func main() {
 	cfg, err := config.Load(version)
 	if err != nil {
-		slog.Error("fatal", slog.String("error", err.Error()))
-		os.Exit(1)
+		fatal(err)
 	}
 
 	if err := logging.Setup(cfg.App); err != nil {
-		slog.Error("fatal", slog.String("error", err.Error()))
-		os.Exit(1)
+		fatal(err)
 	}
 
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		if err := runMigrate(cfg); err != nil {
-			slog.Error("fatal", slog.String("error", err.Error()))
-			os.Exit(1)
+			fatal(err)
 		}
 
 		return
 	}
 
 	if err := runServer(cfg); err != nil {
-		slog.Error("fatal", slog.String("error", err.Error()))
-		os.Exit(1)
+		fatal(err)
 	}
 }
 
@@ -136,4 +132,9 @@ func runMigrate(cfg config.Config) error {
 	)
 
 	return nil
+}
+
+func fatal(err error) {
+	slog.Error("fatal", slog.String("error", err.Error()))
+	os.Exit(1)
 }

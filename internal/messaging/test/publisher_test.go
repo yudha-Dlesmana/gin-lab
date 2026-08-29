@@ -6,16 +6,16 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/http/middleware"
-	"gin-boilerplate/internal/http/reqctx"
-
-	amqp "github.com/rabbitmq/amqp091-go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 
+	"gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/http/reqctx"
 	. "gin-boilerplate/internal/messaging"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 type recordedResults struct {

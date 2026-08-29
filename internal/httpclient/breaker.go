@@ -2,10 +2,11 @@ package httpclient
 
 import (
 	"errors"
-	"gin-boilerplate/internal/config"
 	"net/http"
 
 	"github.com/sony/gobreaker/v2"
+
+	"gin-boilerplate/internal/config"
 )
 
 var errDownstreamFailure = errors.New("downstream failure")

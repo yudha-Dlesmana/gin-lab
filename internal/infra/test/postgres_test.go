@@ -11,13 +11,14 @@ import (
 
 	"github.com/uptrace/opentelemetry-go-extra/otelgorm"
 	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
 	. "gin-boilerplate/internal/infra"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 func tracedGorm(t *testing.T) (*gorm.DB, *tracetest.SpanRecorder) {

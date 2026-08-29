@@ -8,10 +8,9 @@ import (
 
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/reqctx"
+	. "gin-boilerplate/internal/messaging"
 
 	amqp "github.com/rabbitmq/amqp091-go"
-
-	. "gin-boilerplate/internal/messaging"
 )
 
 type acknowledgements struct {

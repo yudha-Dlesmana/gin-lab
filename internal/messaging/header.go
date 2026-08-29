@@ -3,12 +3,13 @@ package messaging
 import (
 	"context"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/reqctx"
 
 	amqp "github.com/rabbitmq/amqp091-go"
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/propagation"
 )
 
 type headers amqp.Table

@@ -16,15 +16,14 @@ import (
 	"testing"
 	"time"
 
-	"gin-boilerplate/internal/config"
-	"gin-boilerplate/internal/http/middleware"
-
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis_rate/v10"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/redis/go-redis/v9"
 
 	. "gin-boilerplate/internal/app"
+	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/http/middleware"
 )
 
 const (

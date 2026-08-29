@@ -7,10 +7,11 @@ import (
 	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	. "gin-boilerplate/internal/infra"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 const dbStatementKey = "db.statement"

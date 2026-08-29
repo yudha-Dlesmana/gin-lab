@@ -6,14 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
+	. "gin-boilerplate/internal/app"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/metrics"
-
-	"github.com/gin-gonic/gin"
-
-	. "gin-boilerplate/internal/app"
 )
 
 func readinessNames(t *testing.T, c *Connections) []string {
