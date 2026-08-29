@@ -85,7 +85,7 @@ func TestIDsAreAddedFromTheContext(t *testing.T) {
 	c := newCapture()
 	ctx, sc := tracedContext(t)
 
-	slog.New(New(c)).InfoContext(ctx, "query failed")
+	slog.New(NewContextHandler(c)).InfoContext(ctx, "query failed")
 
 	got := attrsOf(t, c)
 
@@ -103,7 +103,7 @@ func TestIDsAreAddedFromTheContext(t *testing.T) {
 func TestNothingIsAddedWithoutAContext(t *testing.T) {
 	c := newCapture()
 
-	slog.New(New(c)).InfoContext(context.Background(), "listening")
+	slog.New(NewContextHandler(c)).InfoContext(context.Background(), "listening")
 
 	for key := range attrsOf(t, c) {
 		t.Errorf("attribute %q was added to a record with no request and no span", key)
@@ -114,7 +114,7 @@ func TestAZeroSpanContextIsNotWrittenOut(t *testing.T) {
 	c := newCapture()
 	ctx := trace.ContextWithSpanContext(context.Background(), trace.SpanContext{})
 
-	slog.New(New(c)).InfoContext(ctx, "request")
+	slog.New(NewContextHandler(c)).InfoContext(ctx, "request")
 
 	got := attrsOf(t, c)
 	if _, present := got["trace_id"]; present {
@@ -126,7 +126,7 @@ func TestWithAttrsKeepsTheWrapper(t *testing.T) {
 	c := newCapture()
 	ctx, _ := tracedContext(t)
 
-	base := slog.New(New(c)).With(slog.String("service", "gin-boilerplate"))
+	base := slog.New(NewContextHandler(c)).With(slog.String("service", "gin-boilerplate"))
 	base.InfoContext(ctx, "listening")
 
 	got := attrsOf(t, c)
@@ -143,7 +143,7 @@ func TestWithGroupKeepsTheWrapper(t *testing.T) {
 	c := newCapture()
 	ctx, _ := tracedContext(t)
 
-	slog.New(New(c)).WithGroup("db").InfoContext(ctx, "query failed")
+	slog.New(NewContextHandler(c)).WithGroup("db").InfoContext(ctx, "query failed")
 
 	if _, ok := attrsOf(t, c)["request_id"]; !ok {
 		t.Error("WithGroup() unwrapped the handler")

@@ -46,7 +46,7 @@ func useLogs(t *testing.T) *captureLogs {
 
 	logs := &captureLogs{Handler: slog.DiscardHandler}
 	prev := slog.Default()
-	slog.SetDefault(slog.New(logging.New(logs)))
+	slog.SetDefault(slog.New(logging.NewContextHandler(logs)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	return logs

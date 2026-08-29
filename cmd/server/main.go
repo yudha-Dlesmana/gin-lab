@@ -39,7 +39,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := setupLogger(cfg.App); err != nil {
+	if err := logging.Setup(cfg.App); err != nil {
 		slog.Error("fatal", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
@@ -134,29 +134,6 @@ func runMigrate(cfg config.Config) error {
 		slog.Uint64("schema_version", uint64(applied)),
 		slog.Bool("dirty", dirty),
 	)
-
-	return nil
-}
-
-func setupLogger(cfg config.AppConfig) error {
-	var level slog.Level
-	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
-		return err
-	}
-
-	opts := &slog.HandlerOptions{Level: level}
-
-	var handler slog.Handler
-	if cfg.IsDevelopment() {
-		handler = slog.NewTextHandler(os.Stdout, opts)
-	} else {
-		handler = slog.NewJSONHandler(os.Stdout, opts)
-	}
-
-	slog.SetDefault(slog.New(logging.New(handler)).With(
-		slog.String("service", cfg.Name),
-		slog.String("version", cfg.Version),
-	))
 
 	return nil
 }

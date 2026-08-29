@@ -15,34 +15,36 @@ Boilerplate for a RESTful service in Go. This repository provides infrastructure
 
 ---
 
-## Isi
+## Contents
 
-| Paket | Isi |
+| Package | Contains |
 | --- | --- |
-| `cmd/server` | `main`, anotasi swagger, subcommand `migrate` |
-| `internal/app` | wiring: koneksi, modul, dua HTTP server, shutdown |
-| `internal/config` | struct config + validasi struct-tag lewat viper & validator |
-| `internal/http/router` | engine publik, engine admin, kontrak `Registrar` |
-| `internal/http/middleware` | RequestID, Logger, Recovery, Auth, RateLimit, Timeout, MaxBody |
-| `internal/http/response` | envelope sukses & error |
-| `internal/http/bind` | terjemahan error validator jadi `apperror` |
-| `internal/http/reqctx` | request id & subject di `context.Context` |
-| `internal/apperror` | kode error domain + pemetaan ke status HTTP |
-| `internal/auth` | verifier JWT lewat JWKS, sekaligus health checker `jwks` |
-| `internal/infra` | dial Postgres (GORM/pgx), Redis, MinIO, RabbitMQ |
-| `internal/messaging` | koneksi self-healing, publisher confirm, consumer + DLQ |
-| `internal/health` | probe paralel, state draining |
-| `internal/metrics` | registry Prometheus khusus + collector |
-| `internal/tracing` | OTLP/HTTP exporter, dibungkus penghitung span |
-| `internal/httpclient` | klien keluar: retry, circuit breaker, propagasi trace |
-| `internal/profiling` | `net/http/pprof` di port admin |
-| `internal/logging` | slog handler yang menyisipkan request_id/trace_id |
-| `internal/validation` | translator + custom rule (`gtedur`, `http_url`, dst.) |
-| `migrations` | file SQL golang-migrate, di-embed ke binary |
-| `deploy` | manifest Kubernetes |
-| `make` | target Makefile per topik |
+| `cmd/server` | entry point: loads config and runs the server or applies migrations; swagger annotations |
+| `internal/app` | wiring: dials connections, builds modules, opens both listeners, shuts down in reverse order |
+| `internal/config` | settings: loads .env and env vars, validates at startup, exposes derived values |
+| `internal/http/router` | routing: builds the public and admin engines, mounts modules behind the `Registrar` contract |
+| `internal/http/middleware` | request pipeline: RequestID, Logger, Recovery, Auth, RateLimit, Timeout, MaxBody |
+| `internal/http/bind` | request binding: configures the validator at startup, maps binding failures to `apperror` |
+| `internal/validation` | validation rules: configures the validator and its translator, registers the custom rules and their messages |
+| `internal/http/response` | response envelope: writes success and error bodies, maps `apperror` to status, logs 5xx once |
+| `internal/http/reqctx` | request context: carries the request id and subject through `context.Context` |
+| `internal/apperror` | domain errors: defines the codes and constructors, maps them to HTTP status |
+| `internal/infra` | connections: dials Postgres, Redis, MinIO, and RabbitMQ at startup |
+| `internal/transaction` | database transactions: runs a closure in one transaction, carries it through `context.Context` |
+| `internal/messaging` | message broker: redials on its own, publishes with confirms, consumes into handlers with a DLQ |
+| `internal/auth` | token verification: fetches JWKS, verifies bearer tokens, doubles as the `jwks` health check |
+| `internal/httpclient` | outbound calls: retries idempotent requests, trips a circuit breaker, maps failures to `apperror` |
+| `internal/health` | readiness: probes dependencies in parallel, serves the live and ready endpoints, reports draining |
+| `internal/metrics` | instrumentation: owns a private Prometheus registry, implements the recorder interfaces other packages declare, exposes `/metrics` |
+| `internal/tracing` | trace export: sets up the OTLP/HTTP exporter and sampler, counts every span it ships |
+| `internal/profiling` | pprof: serves `net/http/pprof` on the admin port, applies the configured profile rates |
+| `internal/logging` | log setup: picks level and format, installs the global logger, adds request id and trace ids from the context |
+| `migrations` | schema history: golang-migrate SQL files, embedded into the binary |
+| `docs` | generated OpenAPI: rebuilt from the swag annotations, never edited by hand |
+| `deploy` | Kubernetes manifests: Deployment, Service, PDB, PodMonitor, PrometheusRule; ConfigMap and Secret kept as untracked examples |
+| `make`   | Makefile targets: split by topic — go, db, docker, k8s, dev, ci |
 
-Setiap paket punya subfolder `test/` — lihat [Letak test](#letak-test).
+Every package has a `test/` subfolder — see [Test layout](#test-layout).
 
 ---
 

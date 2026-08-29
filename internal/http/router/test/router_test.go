@@ -555,7 +555,7 @@ func traced(t *testing.T) (*tracetest.SpanRecorder, *captureLogs) {
 
 	logs := &captureLogs{Handler: slog.DiscardHandler}
 	prev := slog.Default()
-	slog.SetDefault(slog.New(logging.New(logs)))
+	slog.SetDefault(slog.New(logging.NewContextHandler(logs)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	return rec, logs
@@ -719,7 +719,7 @@ func recordLogs(t *testing.T, want int) *recorder {
 
 	r := &recorder{Handler: slog.DiscardHandler, want: want, full: make(chan struct{})}
 	prev := slog.Default()
-	slog.SetDefault(slog.New(logging.New(r)))
+	slog.SetDefault(slog.New(logging.NewContextHandler(r)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	return r

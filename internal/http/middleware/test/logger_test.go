@@ -35,7 +35,7 @@ func useCapture(t *testing.T) *capture {
 
 	h := &capture{Handler: slog.DiscardHandler}
 	prev := slog.Default()
-	slog.SetDefault(slog.New(logging.New(h)))
+	slog.SetDefault(slog.New(logging.NewContextHandler(h)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	return h
