@@ -74,18 +74,20 @@ done
 migrate -help 2>&1 | grep 'Database drivers'
 ```
 
-### Langkah
+### Steps
 
 ```sh
 cp .env.example .env
-# isi POSTGRES_USER, POSTGRES_PASSWORD, dan kredensial infra yang kamu nyalakan
+# fill in POSTGRES_USER, POSTGRES_PASSWORD, and the credentials of the infra you keep enabled
 make migrate-up
-make dev          # air, hot reload; atau: go run ./cmd/server
+make dev          # air, hot reload; or: go run ./cmd/server
 ```
 
-Kalau `ENV=development`, buka `http://localhost:4041/` → redirect ke Swagger UI.
+`.env.example` enables every optional feature — turn off whatever you are not running before `make dev`.
 
-Cek cepat:
+With `ENV=development`, `http://localhost:4041/` redirects to the Swagger UI.
+
+A quick look at the admin port ([Two ports](#two-ports)):
 
 ```sh
 curl -s localhost:4040/health/ready | jq
@@ -139,7 +141,7 @@ Karena itu semua target test memakai `-tags testbridge`, dan `make test-layout` 
 ---
 
 
-## Dua port
+## Two ports
 
 Service membuka dua listener. Ini bukan detail kosmetik — port admin **tidak boleh** diekspos ke publik.
 
