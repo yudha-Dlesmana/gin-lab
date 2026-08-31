@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -104,9 +103,7 @@ func runMigrate(cfg config.Config) error {
 	}
 	defer func() { _ = src.Close() }()
 
-	dsn := "pgx5://" + strings.TrimPrefix(cfg.Postgres.DSN(), "postgres://")
-
-	m, err := migrate.NewWithSourceInstance("iofs", src, dsn)
+	m, err := migrate.NewWithSourceInstance("iofs", src, cfg.Postgres.MigrateDSN())
 	if err != nil {
 		return fmt.Errorf("open migrator: %w", err)
 	}

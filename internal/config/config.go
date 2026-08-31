@@ -154,9 +154,9 @@ func (c AppConfig) GinMode() string {
 	return gin.ReleaseMode
 }
 
-func (p PostgresConfig) DSN() string {
+func (p PostgresConfig) dsn(scheme string) string {
 	u := url.URL{
-		Scheme:   "postgres",
+		Scheme:   scheme,
 		User:     url.UserPassword(p.User, p.Password.Reveal()),
 		Host:     net.JoinHostPort(p.Host, p.Port),
 		Path:     p.Name,
@@ -164,6 +164,8 @@ func (p PostgresConfig) DSN() string {
 	}
 	return u.String()
 }
+func (p PostgresConfig) DSN() string        { return p.dsn("postgres") }
+func (p PostgresConfig) MigrateDSN() string { return p.dsn("pgx5") }
 
 func (r RedisConfig) Addr() string {
 	return net.JoinHostPort(r.Host, r.Port)
