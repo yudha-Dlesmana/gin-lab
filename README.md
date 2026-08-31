@@ -48,42 +48,30 @@ Every package has a `test/` subfolder — see [Test layout](#test-layout).
 
 ---
 
-## Dua port
+## Running locally
 
-Service membuka dua listener. Ini bukan detail kosmetik — port admin **tidak boleh** diekspos ke publik.
+### Prequisites
 
-**Port publik (`PORT`, default 4041)**
+- Go 1.26.6+
+- Docker — the integration tests run real dependencies through Testcontainers; the `image-*` targets need a daemon as well
 
-- `/api/v1/...` — modulmu
-- `/` dan `/swagger/*any` — hanya saat `ENV=development`
-
-**Port admin (`ADMIN_PORT`, default 4040)**
-
-- `GET /health/live` — selalu `{"status":"up"}` selama proses hidup
-- `GET /health/ready` — cek semua dependency paralel, timeout 2s, `503` kalau ada yang `down` atau saat draining
-- `GET /metrics` — Prometheus
-- `GET /debug/pprof/...` — index, cmdline, profile, symbol, trace, allocs, block, goroutine, heap, mutex, threadcreate
-
-Engine admin cuma pakai `Recovery()`. Tanpa auth, tanpa rate limit, tanpa trusted proxy. `Service` di `deploy/service.yaml` sengaja hanya mengekspos port `http`; metrics diambil PodMonitor langsung dari port `admin` di pod.
-
----
-
-## Jalan di lokal
-
-### Prasyarat
-
-- Go 1.26+
-- Docker (untuk integration test lewat testcontainers, dan untuk `make image`)
-- Postgres yang bisa dihubungi. Redis, MinIO, RabbitMQ hanya kalau `*_ENABLED=true`
-- Opsional: `air` (hot reload), `swag` (regen docs), `golangci-lint`, `migrate`, `kubeconform`
-
-Semua tool Go dipasang lewat `go install`:
-
+CLI tools, installed with `go install` into `$(go env GOPATH)/bin`:
 ```sh
-go install github.com/air-verse/air@latest
-go install github.com/swaggo/swag/cmd/swag@v1.16.4
-go install github.com/golang-migrate/migrate/v4/cmd/migrate@latest
-go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
+go install github.com/air-verse/air@latest                                        # hot reload
+go install github.com/swaggo/swag/cmd/swag@v1.16.6                                # OpenAPI docs
+go install -tags 'pgx5' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.1  # schema migrations; build tag compiles the driver in
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2         # linters and formatters
+go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0                    # manifest validation
+```
+
+Verify the installed versions:
+```sh
+for t in air swag migrate golangci-lint kubeconform; do
+  printf '%-14s ' "$t"
+  go version -m "$(command -v "$t")" | awk '$1=="mod"{print $2, $3; exit}'
+done
+
+migrate -help 2>&1 | grep 'Database drivers'
 ```
 
 ### Langkah
@@ -149,6 +137,28 @@ func NewEngine(opts Options) (*gin.Engine, error) { return newEngine(opts) }
 Karena itu semua target test memakai `-tags testbridge`, dan `make test-layout` gagal kalau ada file test yang nyasar di luar `test/` — di sana bridge-nya tidak terjangkau.
 
 ---
+
+
+## Dua port
+
+Service membuka dua listener. Ini bukan detail kosmetik — port admin **tidak boleh** diekspos ke publik.
+
+**Port publik (`PORT`, default 4041)**
+
+- `/api/v1/...` — modulmu
+- `/` dan `/swagger/*any` — hanya saat `ENV=development`
+
+**Port admin (`ADMIN_PORT`, default 4040)**
+
+- `GET /health/live` — selalu `{"status":"up"}` selama proses hidup
+- `GET /health/ready` — cek semua dependency paralel, timeout 2s, `503` kalau ada yang `down` atau saat draining
+- `GET /metrics` — Prometheus
+- `GET /debug/pprof/...` — index, cmdline, profile, symbol, trace, allocs, block, goroutine, heap, mutex, threadcreate
+
+Engine admin cuma pakai `Recovery()`. Tanpa auth, tanpa rate limit, tanpa trusted proxy. `Service` di `deploy/service.yaml` sengaja hanya mengekspos port `http`; metrics diambil PodMonitor langsung dari port `admin` di pod.
+
+---
+
 
 ## Alur satu request
 
@@ -468,6 +478,14 @@ cp deploy/secret.yaml.example deploy/secret.yaml
 Nilai kosong di ConfigMap tidak sama dengan "tidak diset" — viper akan membacanya sebagai string kosong dan validasi gagal. Isi atau hapus barisnya.
 
 `Service` bertipe NodePort (`30040` → port `http`), jadi manifest ini jalan langsung di kind tanpa Ingress. `kind.yaml` memetakan `30040` di node ke `4041` di host.
+
+Cluster lokal — `kind` dipasang lewat `go install`, `kubectl` ikut Docker Desktop:
+
+```sh
+go install sigs.k8s.io/kind@v0.32.0
+kind create cluster --config kind.yaml
+```
+
 
 Kredensial pull GHCR (image-nya privat kecuali kamu mengubahnya):
 
