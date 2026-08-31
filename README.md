@@ -50,7 +50,7 @@ Every package has a `test/` subfolder — see [Test layout](#test-layout).
 
 ## Running locally
 
-### Prequisites
+### Prerequisite
 
 - Go 1.26.6+
 - Docker — the integration tests run real dependencies through Testcontainers; the `image-*` targets need a daemon as well
