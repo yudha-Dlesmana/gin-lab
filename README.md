@@ -174,29 +174,29 @@ The admin engine runs `Recovery()` alone — no auth, no rate limit, no trusted 
 ---
 
 
-## Alur satu request
+## Request flow
 
-Handler dibungkus dari luar ke dalam:
+Handlers are wrapped from the outside in:
 
 ```
 MaxBody(HTTP_MAX_BODY_BYTES)
   └─ Timeout(HTTP_HANDLER_TIMEOUT)
        └─ gin.Engine
-            ├─ RequestID          selalu
-            ├─ otelgin            kalau Options.Tracing (lihat catatan di Batas)
-            ├─ Logger             selalu
-            ├─ Metrics            selalu
-            ├─ Recovery           selalu
-            ├─ Auth               kalau AUTH_ENABLED
-            └─ RateLimit          kalau RATELIMIT_ENABLED
+            ├─ RequestID          always
+            ├─ otelgin            always
+            ├─ Logger             always
+            ├─ Metrics            always
+            ├─ Recovery           always
+            ├─ Auth               when AUTH_ENABLED
+            └─ RateLimit          when RATELIMIT_ENABLED
 ```
 
-Urutannya penting:
+The order is deliberate:
 
-- `MaxBody` di luar `Timeout` supaya body raksasa ditolak sebelum menghabiskan budget handler.
-- `RequestID` paling awal supaya setiap log, span, dan body error punya id yang sama. Header masuk `X-Request-Id` dipakai kalau ada (dibersihkan, maks 64 karakter), kalau tidak dibuat `xid` baru.
-- `Recovery` di bawah `Metrics` supaya panic tetap tercatat sebagai request 500, bukan menghilang.
-- `Auth` sebelum `RateLimit` supaya kunci limit bisa memakai subject JWT, bukan cuma IP.
+- `MaxBody` wraps `Timeout` so a body over `HTTP_MAX_BODY_BYTES` is rejected before it spends any of the handler budget.
+- `RequestID` runs first so every log line, span, and error body carries the same id. An incoming `X-Request-Id` is reused when it is well formed, otherwise a fresh `xid` is minted.
+- `Recovery` runs inside `Metrics` so a panic is still recorded as a 500 instead of vanishing.
+- `Auth` runs before `RateLimit` so the limit key can be the JWT subject rather than the IP alone.
 
 ### Envelope
 
@@ -332,7 +332,7 @@ Kuncinya routing key. Consumer baru dibuat kalau map ini tidak kosong.
 
 ## Konfigurasi
 
-Sumber: file `.env` (opsional) lalu environment variable — env selalu menang. Tidak ada file config lain.
+Sumber: file `.env` (opsional) lalu environment variable — env always menang. Tidak ada file config lain.
 
 Config divalidasi sekali di `config.Load` dengan struct tag `validate`. Kalau ada yang salah, proses berhenti sebelum satu koneksi pun dibuka, dan pesannya menyebut nama variabel environment, bukan nama field Go:
 
@@ -361,7 +361,7 @@ Field rahasia bertipe `config.Secret`: `String()`, `GoString()`, dan `MarshalJSO
 
 Daftar lengkap variabel ada di [.env.example](.env.example). Grup besar: `HTTP_*`, `OUTBOUND_*`, `AUTH_*`, `RATELIMIT_*`, `SHUTDOWN_*`, `POSTGRES_*`, `REDIS_*`, `RABBITMQ_*`, `MINIO_*`, `TRACING_*`, `PPROF_*`.
 
-Fitur opsional default mati di kode: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` menyalakan semuanya untuk lokal. Tracing tidak punya flag — exporter selalu dipasang, jadi `TRACING_ENDPOINT` wajib valid.
+Fitur opsional default mati di kode: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` menyalakan semuanya untuk lokal. Tracing tidak punya flag — exporter always dipasang, jadi `TRACING_ENDPOINT` wajib valid.
 
 ---
 
@@ -564,16 +564,16 @@ Image final: `alpine:3.24`, user non-root `10001`, root filesystem read-only, se
 
 `make ci` menjalankan urutan yang sama di lokal, kecuali lint yang di CI dijalankan `golangci-lint-action` alih-alih `make lint`.
 
-`docs-check` gagal kalau `docs/` tidak identik dengan hasil regenerasi — spec OpenAPI selalu berasal dari anotasi, tidak pernah disunting tangan.
+`docs-check` gagal kalau `docs/` tidak identik dengan hasil regenerasi — spec OpenAPI always berasal dari anotasi, tidak pernah disunting tangan.
 
 ---
 
 ## Batas yang diketahui
 
 - Belum ada modul bisnis. `api` dan `messageHandlers()` kosong secara sengaja.
-- **otelgin belum terpasang.** `router.Options` punya field `Tracing bool`, tapi `app.New` tidak pernah mengisinya, jadi nilainya selalu `false` dan middleware otelgin tidak ikut dipasang. Trace tetap terbentuk untuk GORM, Redis, HTTP keluar, dan RabbitMQ, tapi belum ada span server untuk request masuk.
+- **otelgin belum terpasang.** `router.Options` punya field `Tracing bool`, tapi `app.New` tidak pernah mengisinya, jadi nilainya always `false` dan middleware otelgin tidak ikut dipasang. Trace tetap terbentuk untuk GORM, Redis, HTTP keluar, dan RabbitMQ, tapi belum ada span server untuk request masuk.
 - Postgres wajib; dial-nya di boot dan kegagalannya menghentikan startup. Redis, MinIO, RabbitMQ opsional lewat `*_ENABLED` — tapi kalau dinyalakan, gagal dial juga menghentikan startup (kecuali RabbitMQ setelah start pertama, yang di-redial supervisor).
-- Tracing tidak bisa dimatikan lewat config. Exporter selalu dipasang; kalau collector tidak ada, kegagalannya terlihat di `tracing_spans_exported_total{result="error"}`.
+- Tracing tidak bisa dimatikan lewat config. Exporter always dipasang; kalau collector tidak ada, kegagalannya terlihat di `tracing_spans_exported_total{result="error"}`.
 - Tidak ada Ingress, HPA, atau NetworkPolicy di `deploy/`. `PodDisruptionBudget` ada, `Service` masih NodePort.
 - Tidak ada retry di sisi consumer: handler gagal langsung ke DLQ.
 - Rate limit fail open. Kalau kebijakanmu menuntut fail closed, ubah cabang error di `internal/http/middleware/ratelimit.go`.
