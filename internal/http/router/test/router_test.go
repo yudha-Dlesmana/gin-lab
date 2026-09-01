@@ -694,7 +694,7 @@ func TestTracingDisabledProducesNoSpanAndNoTraceID(t *testing.T) {
 	}
 	if got, ok := logs.accessAttrs(t)["trace_id"]; ok {
 		t.Errorf("trace_id = %q with no TracerProvider installed, "+
-			"want the field to be absect", got)
+			"want the field to be absent", got)
 	}
 }
 
