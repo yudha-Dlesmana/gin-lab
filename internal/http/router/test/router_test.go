@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/config"
@@ -566,9 +567,8 @@ func tracedEngine(t *testing.T, mods ...Registrar) *gin.Engine {
 	t.Helper()
 
 	return mustEngine(t, Options{
-		Config:  config.AppConfig{Env: "production", Name: "gin-boilerplate"},
-		API:     mods,
-		Tracing: true,
+		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
+		API:    mods,
 	})
 }
 
@@ -681,6 +681,8 @@ func TestTracingDisabledProducesNoSpanAndNoTraceID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rec, logs := traced(t)
 
+	otel.SetTracerProvider(noop.NewTracerProvider())
+
 	engine := mustEngine(t, Options{
 		Config: config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:    []Registrar{fakeModule{prefix: "/thing"}},
@@ -688,10 +690,11 @@ func TestTracingDisabledProducesNoSpanAndNoTraceID(t *testing.T) {
 	statusFor(t, engine, "/api/v1/thing/ping")
 
 	if spans := rec.Ended(); len(spans) != 0 {
-		t.Errorf("Tracing=false produced %d spans, want 0", len(spans))
+		t.Errorf("a noop TracerProvider produced %d spans, want 0", len(spans))
 	}
 	if got, ok := logs.accessAttrs(t)["trace_id"]; ok {
-		t.Errorf("trace_id = %q with tracing off, want the field to be absent", got)
+		t.Errorf("trace_id = %q with no TracerProvider installed, "+
+			"want the field to be absect", got)
 	}
 }
 

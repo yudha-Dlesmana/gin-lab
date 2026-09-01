@@ -31,7 +31,6 @@ type Options struct {
 	Auth           middleware.Verifier
 	RateLimit      *middleware.RateLimitOptions
 	TrustedProxies []string
-	Tracing        bool
 }
 
 func New(opts Options, handlerTimeout time.Duration, maxBodyBytes int64) (http.Handler, error) {
@@ -54,15 +53,15 @@ func newEngine(opts Options) (*gin.Engine, error) {
 	public := publicRoutes(apiBasePath, opts.API)
 
 	engine.MaxMultipartMemory = maxMultipartMemory
-	mw := []gin.HandlerFunc{middleware.RequestID()}
-	if opts.Tracing {
-		mw = append(mw, otelgin.Middleware(opts.Config.Name,
+	mw := []gin.HandlerFunc{
+		middleware.RequestID(),
+		otelgin.Middleware(opts.Config.Name,
 			otelgin.WithGinFilter(func(c *gin.Context) bool {
 				return !strings.HasPrefix(c.Request.URL.Path, "/swagger")
 			}),
-		))
+		),
+		middleware.Logger(),
 	}
-	mw = append(mw, middleware.Logger())
 	if opts.Metrics != nil {
 		mw = append(mw, opts.Metrics.Middleware())
 	}
