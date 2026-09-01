@@ -97,30 +97,33 @@ curl -s localhost:4040/metrics | head
 ### Target Makefile
 
 ```
-make help              # daftar target
-make check             # go build + go vet + test-layout
-make test              # unit test (paket ./**/test saja)
-make test-race         # unit test + race detector
-make test-integration  # test bertag `integration`, pakai testcontainers
-make test-bench        # benchmark publish RabbitMQ
-make test-layout       # gagal kalau ada *_test.go di luar folder test/
-make lint              # golangci-lint (verify config + run)
-make docs              # regenerate ./docs dari anotasi swag
-make docs-check        # gagal kalau ./docs basi atau disunting tangan
-make manifests         # kubeconform atas deploy/ termasuk *.yaml.example
-make ci                # check, test-race, lint, manifests, docs-check
-make tidy              # go mod tidy
-make image             # docker build, TAG = git describe --always --dirty
-make image-run         # jalankan image di network infra, .env + .env.docker
-make image-shell       # shell di dalam image
-make image-stop        # SIGTERM + tunggu drain 35s
-make migrate-create name=create_users_table
-make migrate-up / migrate-down / migrate-version
+make help         # show available targets
+ci                # run every check CI runs, in the same order
+check             # compile + static analysis
+test              # run unit test
+test-race         # run unit test with the race detector
+test-integration  # integration test against throwaway containers
+test-bench        # publish round-trip against a throwaway broker
+test-layout       # fail if a test file sits outside its package's ./test
+lint              # golangci-lint over everything
+tidy              # clean go mod
+docs              # regenerate OpenAPI spec into ./docs
+docs-check        # fail if docs/ is stale or hand edited
+dev               # run server with hot reload
+migrate-create    # new migration pair: make migrate-create name=create_xxx_table
+migrate-up        # apply all migration
+migrate-down      # roll back the last migration
+migrate-version   # print the current schema version
+image             # build the container image
+image-run         # run the image on the shared infra network
+image-shell       # open a shell inside the image
+image-stop        # stop the container with SIGTERM and let it drain
+manifests         # validate deploy/ against the Kubernetes schemas
 ```
 
-`DB_URL` dirakit Makefile dari variabel `.env`, jadi target migrate jalan tanpa argumen tambahan.
+The Makefile assembles `DB_URL` from `.env` — override it only to reach a different database.
 
-`make image-run` memakai dua env file: `.env` untuk nilainya, lalu `.env.docker` untuk menimpa host infra (`postgres`, `redis`, `rabbitmq`, `minio`, `jaeger`) dengan nama service di network Docker.
+`make image-run` loads two env files: `.env` for the values, then `.env.docker` to repoint the infra hosts (`postgres`, `redis`, `rabbitmq`, `minio`, `jaeger`) at their Docker network names.
 
 ### Letak test
 

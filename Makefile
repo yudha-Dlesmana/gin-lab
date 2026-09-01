@@ -6,7 +6,7 @@ DB_URL	:= pgx5://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGR
 
 .DEFAULT_GOAL := help
 
-include make/*.mk
+include make/ci.mk make/go.mk make/dev.mk make/db.mk make/docker.mk make/k8s.mk
 
 help:	## Show available targets
 		@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
