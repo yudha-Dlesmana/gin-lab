@@ -3,6 +3,6 @@ apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
   - role: control-plane
     extraPortMappings:
-      - containerPort: 30040
+      - containerPort: 30041
         hostPort: 4041
         listenAddress: "0.0.0.0"

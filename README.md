@@ -155,21 +155,21 @@ The bridge wraps the private identifiers in the same package rather than promoti
 
 ## Two ports
 
-Service membuka dua listener. Ini bukan detail kosmetik — port admin **tidak boleh** diekspos ke publik.
+The service listens on two ports: a public port carrying the business modules, and an admin port carrying the operational endpoints — health probes, metrics, and pprof — which **must not** be exposed publicly.
 
-**Port publik (`PORT`, default 4041)**
+**Public port (`PORT`, default 4041)**
 
-- `/api/v1/...` — modulmu
-- `/` dan `/swagger/*any` — hanya saat `ENV=development`
+- `/api/v1/...` — business modules
+- `/` and `/swagger/*any` — only when `ENV=development`
 
-**Port admin (`ADMIN_PORT`, default 4040)**
+**Admin port (`ADMIN_PORT`, default 4040)**
 
-- `GET /health/live` — selalu `{"status":"up"}` selama proses hidup
-- `GET /health/ready` — cek semua dependency paralel, timeout 2s, `503` kalau ada yang `down` atau saat draining
+- `GET /health/live` — `{"status":"up"}` while the process is alive
+- `GET /health/ready` — probes every dependency
 - `GET /metrics` — Prometheus
-- `GET /debug/pprof/...` — index, cmdline, profile, symbol, trace, allocs, block, goroutine, heap, mutex, threadcreate
+- `GET /debug/pprof/...` — the full `net/http/pprof` set
 
-Engine admin cuma pakai `Recovery()`. Tanpa auth, tanpa rate limit, tanpa trusted proxy. `Service` di `deploy/service.yaml` sengaja hanya mengekspos port `http`; metrics diambil PodMonitor langsung dari port `admin` di pod.
+The admin engine runs `Recovery()` alone — no auth, no rate limit, no trusted proxies. In Kubernetes the admin port stays out of the Service; PodMonitor scrapes the pod directly.
 
 ---
 
