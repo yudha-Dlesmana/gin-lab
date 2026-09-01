@@ -50,7 +50,7 @@ Every package has a `test/` subfolder — see [Test layout](#test-layout).
 
 ## Running locally
 
-### Prerequisite
+### Prerequisites
 
 - Go 1.26.6+
 - Docker — the integration tests run real dependencies through Testcontainers; the `image-*` targets need a daemon as well
@@ -94,14 +94,14 @@ curl -s localhost:4040/health/ready | jq
 curl -s localhost:4040/metrics | head
 ```
 
-### Target Makefile
+### Makefile targets
 
 ```
-make help         # show available targets
+help              # show available targets
 ci                # run every check CI runs, in the same order
 check             # compile + static analysis
-test              # run unit test
-test-race         # run unit test with the race detector
+test              # run unit tests
+test-race         # run unit tests with the race detector
 test-integration  # integration test against throwaway containers
 test-bench        # publish round-trip against a throwaway broker
 test-layout       # fail if a test file sits outside its package's ./test
@@ -110,8 +110,8 @@ tidy              # clean go mod
 docs              # regenerate OpenAPI spec into ./docs
 docs-check        # fail if docs/ is stale or hand edited
 dev               # run server with hot reload
-migrate-create    # new migration pair: make migrate-create name=create_xxx_table
-migrate-up        # apply all migration
+migrate-create    # create a new migration: make migrate-create name=create_xxx_table
+migrate-up        # apply all migrations
 migrate-down      # roll back the last migration
 migrate-version   # print the current schema version
 image             # build the container image
@@ -125,21 +125,30 @@ The Makefile assembles `DB_URL` from `.env` — override it only to reach a diff
 
 `make image-run` loads two env files: `.env` for the values, then `.env.docker` to repoint the infra hosts (`postgres`, `redis`, `rabbitmq`, `minio`, `jaeger`) at their Docker network names.
 
-### Letak test
+### Test layout
 
-Semua file `_test.go` tinggal di subfolder `test/` milik paketnya, dan diuji dari luar paket (`package foo_test`). Yang butuh akses internal lewat `export_bridge.go` — file bertag build `testbridge` yang mengekspos identifier privat, jadi ia tidak pernah ikut build produksi:
+Every `_test.go` file lives in its package's `test/` subfolder and runs from outside the package (`package xxx_test`). Whatever needs the internals goes through `export_bridge.go` — a file behind the `testbridge` build tag that re-exports private identifiers, so it never reaches a production build:
 
 ```go
 //go:build testbridge
 
 package router
 
-const APIBasePath = apiBasePath
+import "github.com/gin-gonic/gin"
+
+const (
+	APIBasePath        = apiBasePath
+	MaxMultipartMemory = maxMultipartMemory
+)
 
 func NewEngine(opts Options) (*gin.Engine, error) { return newEngine(opts) }
+
+func PublicRoutes(base string, mods []Registrar) map[string]struct{} {
+	return publicRoutes(base, mods)
+}
 ```
 
-Karena itu semua target test memakai `-tags testbridge`, dan `make test-layout` gagal kalau ada file test yang nyasar di luar `test/` — di sana bridge-nya tidak terjangkau.
+The bridge wraps the private identifiers in the same package rather than promoting them, so the package's public surface depends on the build tag.
 
 ---
 

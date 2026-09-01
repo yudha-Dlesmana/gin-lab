@@ -4,9 +4,6 @@ package router
 
 import "github.com/gin-gonic/gin"
 
-// Reaches the package internals from the out-of-package tests in ./test.
-// The testbridge tag keeps this file out of every production build.
-
 const (
 	APIBasePath        = apiBasePath
 	MaxMultipartMemory = maxMultipartMemory
