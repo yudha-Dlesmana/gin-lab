@@ -200,19 +200,19 @@ The order is deliberate:
 
 ### Envelope
 
-Sukses:
+Success:
 
 ```json
 { "data": { "...": "..." } }
 ```
 
-Dengan paginasi (`response.Paginated`):
+Paginated (`response.Paginated`):
 
 ```json
 { "data": [], "meta": { "page": 1, "size": 20, "total": 137 } }
 ```
 
-Error — satu-satunya bentuk, dari `response.Error`:
+Errors, written by `response.Error`:
 
 ```json
 {
@@ -225,7 +225,12 @@ Error — satu-satunya bentuk, dari `response.Error`:
 }
 ```
 
-`details` opsional dan hanya untuk hal yang aman dilihat klien (daftar field yang gagal validasi). Penyebab teknis disimpan di `cause` dan hanya muncul di log. `response.Error` adalah satu-satunya tempat 5xx di-log — handler tidak perlu ikut mencatat.
+`details` is limited to client-safe data. The `cause` is unexported, so it can only ever reach the log:
+
+| Status | Body sent to the client | `cause` |
+| --- | --- | --- |
+| 4xx | `code`, `message`, `details` when present | never logged — a client mistake is not an incident |
+| 5xx | `code`, `message` | logged once by `response.Error` as `request failed`, cause included |
 
 ### Kode error → status
 
@@ -243,23 +248,25 @@ Error — satu-satunya bentuk, dari `response.Error`:
 | `UNAVAILABLE` | 503 |
 | `DEADLINE_EXCEEDED` | 504 |
 
-Kode tak dikenal jatuh ke 500. Route yang tidak cocok mengembalikan envelope `NOT_FOUND`, bukan HTML bawaan Gin.
+An unknown code falls back to 500. A request that matches no route gets the `NOT_FOUND` envelope, not Gin's default HTML.
 
 ### Auth
 
-Aktif kalau `AUTH_ENABLED=true`. Token bearer diverifikasi terhadap JWKS jarak jauh (`AUTH_JWKS_URL`), dicek `iss`, `aud`, dan algoritmanya harus salah satu dari `AUTH_ALGORITHMS`. Subject hasil verifikasi masuk context lewat `reqctx.WithSubject` dan bisa dibaca handler dengan `reqctx.Subject(ctx)`. Verifier juga jadi health checker (`jwks`), jadi JWKS mati akan terlihat di `/health/ready`.
+Active when `AUTH_ENABLED=true`. Bearer tokens are verified against a remote JWKS (`AUTH_JWKS_URL`), with `iss`, `aud`, and an algorithm from `AUTH_ALGORITHMS` all checked. The verified subject enters the context through `reqctx.WithSubject`, and handlers read it back with `reqctx.Subject(ctx)`. The verifier doubles as the `jwks` health checker, so a dead JWKS shows up in `/health/ready`.
 
-Route publik dideklarasikan modul, bukan router — lihat bagian modul di bawah.
+The parser requires `exp` and allows 30 seconds of leeway; the JWKS is re-fetched every 15 minutes.
+
+Public routes are declared by the module, not the router — see [Adding a module](#adding-a-module)
 
 ### Rate limit
 
-Aktif kalau `RATELIMIT_ENABLED=true`, dan itu **menuntut `REDIS_ENABLED=true`** — config menolak start kalau tidak. Token bucket di Redis (`redis_rate`), kunci `SubjectOrIP(SERVICE_NAME)`: subject JWT kalau ada, kalau tidak client IP. Setiap respons membawa `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`; yang ditolak juga membawa `Retry-After`.
+Active when `RATELIMIT_ENABLED=true`, which **demands `REDIS_ENABLED=true`** — config refuses to start when Redis is off. Quota lives in Redis (`redis_rate`), keyed by the JWT subject. A request without one is recorded as `skipped` and passed along: per-origin limiting belongs to the ingress. Every response the limiter rules on carries `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`; a rejected one adds `Retry-After`.
 
-Kalau Redis error, limiter **fail open** — request diteruskan, `ratelimit_degraded` naik jadi 1, dan satu baris warn dicatat sekali per transisi (bukan per request).
+When Redis fails the limiter **fails open** — the request goes through, `ratelimit_degraded` flips to 1, and one warn line is written per transition, not per request. Recovery is symmetric. A request whose context is already gone is recorded as `canceled` and passed along untouched.
 
 ---
 
-## Menambah modul
+## Adding a module
 
 Satu modul = satu tipe yang memenuhi `router.Registrar`:
 
