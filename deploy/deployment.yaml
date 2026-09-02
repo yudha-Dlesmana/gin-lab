@@ -24,7 +24,7 @@ spec:
         runAsGroup: 10001
       initContainers:
         - name: migrate
-          image: ghcr.io/yudha-dlesmana/gin-boilerplate:0.1.0
+          image: ghcr.io/yudha-dlesmana/gin-boilerplate:0.2.0
           command: ["/server", "migrate"]
           envFrom:
             - configMapRef:
@@ -44,7 +44,7 @@ spec:
               memory: 128Mi
       containers:
         - name: server
-          image: ghcr.io/yudha-dlesmana/gin-boilerplate:0.1.0
+          image: ghcr.io/yudha-dlesmana/gin-boilerplate:0.2.0
           ports:
             - name: http
               containerPort: 4041
