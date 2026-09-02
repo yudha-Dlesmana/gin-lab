@@ -62,7 +62,7 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 				Period: time.Second,
 			},
 			PerRoute: rateLimitRoutes(),
-			Key:      middleware.SubjectOrIP(cfg.App.Name),
+			Key:      middleware.SubjectOnly(cfg.App.Name),
 			Recorder: metricSvc,
 		}
 	}

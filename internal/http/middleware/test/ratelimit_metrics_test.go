@@ -244,20 +244,39 @@ func TestEveryResultTheMiddlewareEmitsIsAKnownSeries(t *testing.T) {
 	l.err = context.Canceled
 	getThingsAfterTheClientLeft(t, engine)
 
+	getThings(t, keylessEngine(t, l, m))
+
 	body := scrape(t, m)
 	for _, want := range []string{
 		`ratelimit_decisions_total{result="allow"} 1`,
 		`ratelimit_decisions_total{result="deny"} 1`,
 		`ratelimit_decisions_total{result="error"} 1`,
 		`ratelimit_decisions_total{result="canceled"} 1`,
+		`ratelimit_decisions_total{result="skipped"} 1`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("scrape is missing %s", want)
 		}
 	}
-	if got := strings.Count(body, "ratelimit_decisions_total{"); got != 4 {
-		t.Errorf("series = %d, want 4: the middleware emitted a label the metrics package does "+
+	if got := strings.Count(body, "ratelimit_decisions_total{"); got != 5 {
+		t.Errorf("series = %d, want 5: the middleware emitted a label the metrics package does "+
 			"not pre-create, so that series stays absent until it first fires and every alert "+
 			"built on it reads as no data", got)
 	}
+}
+
+func keylessEngine(t *testing.T, l Limiter, rec Recorder) *gin.Engine {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+
+	engine := gin.New()
+	engine.Use(RateLimit(RateLimitOptions{
+		Limiter:  l,
+		Limit:    redis_rate.Limit{Rate: 100, Burst: 50, Period: time.Second},
+		Key:      func(*gin.Context) string { return "" },
+		Recorder: rec,
+	}))
+	engine.GET("/api/v1/things", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	return engine
 }

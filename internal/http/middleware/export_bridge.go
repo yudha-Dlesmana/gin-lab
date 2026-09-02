@@ -12,6 +12,7 @@ const (
 	ResultDeny     = resultDeny
 	ResultError    = resultError
 	ResultCanceled = resultCanceled
+	ResultSkipped  = resultSkipped
 )
 
 func Bearer(header string) (string, bool) { return bearer(header) }

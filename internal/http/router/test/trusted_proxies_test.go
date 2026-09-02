@@ -5,10 +5,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis_rate/v10"
 
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/http/middleware"
 	. "gin-boilerplate/internal/http/router"
 )
 
@@ -138,6 +141,17 @@ func TestTheAdminEngineTrustsNoProxy(t *testing.T) {
 	}
 }
 
+// addressKeyedLimit keys on the client address on purpose: the production key func stops at the
+// subject, and what this test is about is which address the engine believes, not which key the
+// limiter chooses.
+func addressKeyedLimit(l middleware.Limiter) *middleware.RateLimitOptions {
+	return &middleware.RateLimitOptions{
+		Limiter: l,
+		Limit:   redis_rate.Limit{Rate: 100, Burst: 50, Period: time.Second},
+		Key:     func(c *gin.Context) string { return "gin-boilerplate:ip:" + c.ClientIP() },
+	}
+}
+
 func TestTheLimiterBucketFollowsTheTrustedAddress(t *testing.T) {
 	silenceLogs(t)
 
@@ -150,7 +164,7 @@ func TestTheLimiterBucketFollowsTheTrustedAddress(t *testing.T) {
 			Config:         config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 			API:            []Registrar{clientIPModule{}},
 			TrustedProxies: proxies,
-			RateLimit:      limitOptions(l),
+			RateLimit:      addressKeyedLimit(l),
 		})
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/whoami", nil)

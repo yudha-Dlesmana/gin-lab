@@ -257,10 +257,10 @@ func TestRateLimitLogsAgainAfterRecovery(t *testing.T) {
 	}
 }
 
-func TestSubjectOrIPPrefersTheSubject(t *testing.T) {
+func TestSubjectOnlyPrefersTheSubject(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	key := SubjectOrIP("billing")
+	key := SubjectOnly("billing")
 
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/things", nil)
@@ -271,42 +271,46 @@ func TestSubjectOrIPPrefersTheSubject(t *testing.T) {
 	}
 }
 
-func TestSubjectOrIPFallsBackToTheClientAddress(t *testing.T) {
+func TestSubjectOnlyYieldsNoKeyWithoutASubject(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	key := SubjectOrIP("billing")
+	key := SubjectOnly("billing")
 
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/things", nil)
 	c.Request.RemoteAddr = "203.0.113.7:51234"
 
-	if got, want := key(c), "billing:ip:203.0.113.7"; got != want {
-		t.Errorf("key = %q, want %q", got, want)
+	if got := key(c); got != "" {
+		t.Errorf("key = %q, want empty: keying an anonymous request on anything at all hands "+
+			"every caller behind one address a single shared bucket, and per-origin limiting "+
+			"belongs to the ingress now", got)
 	}
 }
 
-func TestSubjectOrIPKeepsTheTwoKindsOfKeyApart(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+func TestAnonymousRequestNeverReachesTheLimiter(t *testing.T) {
+	l := &fakeLimiter{result: allowed(time.Second)}
 
-	key := SubjectOrIP("billing")
+	engine, probe := limitedEngine(t, l, SubjectOnly("billing"))
 
-	withSubject, _ := gin.CreateTestContext(httptest.NewRecorder())
-	withSubject.Request = httptest.NewRequest(http.MethodGet, "/api/v1/things", nil)
-	withSubject.Request = withSubject.Request.WithContext(
-		reqctx.WithSubject(withSubject.Request.Context(), "203.0.113.7"),
-	)
+	rec := getThings(t, engine)
 
-	anonymous, _ := gin.CreateTestContext(httptest.NewRecorder())
-	anonymous.Request = httptest.NewRequest(http.MethodGet, "/api/v1/things", nil)
-	anonymous.Request.RemoteAddr = "203.0.113.7:51234"
-
-	if key(withSubject) == key(anonymous) {
-		t.Errorf("both keys are %q: a subject that looks like an address would share a bucket "+
-			"with the address itself", key(anonymous))
+	if l.calls != 0 {
+		t.Errorf("limiter calls = %d, want 0: an empty key would name one bucket that every "+
+			"anonymous caller shares", l.calls)
+	}
+	if !probe.reached {
+		t.Error("handler not reached: a skipped decision still has to serve the request")
+	}
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if got := rec.Header().Get("RateLimit-Limit"); got != "" {
+		t.Errorf("RateLimit-Limit = %q, want empty: no verdict was reached, so there is no "+
+			"quota to report", got)
 	}
 }
 
-func TestSubjectOrIPNamespacesByService(t *testing.T) {
+func TestSubjectOnlyNamespacesByService(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	billing, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -315,7 +319,7 @@ func TestSubjectOrIPNamespacesByService(t *testing.T) {
 		reqctx.WithSubject(billing.Request.Context(), "user-42"),
 	)
 
-	if SubjectOrIP("billing")(billing) == SubjectOrIP("shipping")(billing) {
+	if SubjectOnly("billing")(billing) == SubjectOnly("shipping")(billing) {
 		t.Error("two services produce the same key for one subject: they share a Redis, so one " +
 			"service's traffic would spend the other's budget")
 	}
@@ -324,7 +328,7 @@ func TestSubjectOrIPNamespacesByService(t *testing.T) {
 func TestTwoSubjectsDoNotShareABudget(t *testing.T) {
 	l := &fakeLimiter{result: allowed(time.Second)}
 
-	engine, _ := limitedEngine(t, l, SubjectOrIP("billing"))
+	engine, _ := limitedEngine(t, l, SubjectOnly("billing"))
 	engine.Use()
 
 	for _, sub := range []string{"user-1", "user-2"} {

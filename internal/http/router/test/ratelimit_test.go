@@ -40,7 +40,7 @@ func limitOptions(l middleware.Limiter) *middleware.RateLimitOptions {
 	return &middleware.RateLimitOptions{
 		Limiter: l,
 		Limit:   redis_rate.Limit{Rate: 100, Burst: 50, Period: time.Second},
-		Key:     middleware.SubjectOrIP("gin-boilerplate"),
+		Key:     middleware.SubjectOnly("gin-boilerplate"),
 	}
 }
 
@@ -69,7 +69,7 @@ func TestTheLimiterKeysOnTheSubjectWhenAuthRunsFirst(t *testing.T) {
 	}
 }
 
-func TestTheLimiterFallsBackToTheAddressWhenNoAuthRuns(t *testing.T) {
+func TestTheLimiterSkipsTrafficThatCarriesNoSubject(t *testing.T) {
 	silenceLogs(t)
 
 	l := &stubLimiter{allowed: 1}
@@ -83,8 +83,9 @@ func TestTheLimiterFallsBackToTheAddressWhenNoAuthRuns(t *testing.T) {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 
-	if len(l.keys) != 1 || !strings.Contains(l.keys[0], ":ip:") {
-		t.Errorf("keys = %v, want one keyed on the client address", l.keys)
+	if len(l.keys) != 0 {
+		t.Errorf("keys = %v, want none: without a subject there is no identity to bill, and "+
+			"per-origin limiting is the ingress's job now", l.keys)
 	}
 }
 
@@ -95,10 +96,11 @@ func TestARejectedRequestNeverReachesTheRoute(t *testing.T) {
 	engine := mustEngine(t, Options{
 		Config:    config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:       []Registrar{fakeModule{prefix: "/thing"}},
+		Auth:      stubVerifier{sub: "user-42"},
 		RateLimit: limitOptions(l),
 	})
 
-	rec := call(t, engine, "")
+	rec := call(t, engine, "abc.def.ghi")
 
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusTooManyRequests)
@@ -118,10 +120,11 @@ func TestALimitedRequestStillReachesTheAccessLog(t *testing.T) {
 	engine := mustEngine(t, Options{
 		Config:    config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:       []Registrar{fakeModule{prefix: "/thing"}},
+		Auth:      stubVerifier{sub: "user-42"},
 		RateLimit: limitOptions(l),
 	})
 
-	if rec := call(t, engine, ""); rec.Code != http.StatusTooManyRequests {
+	if rec := call(t, engine, "abc.def.ghi"); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusTooManyRequests)
 	}
 
@@ -143,12 +146,13 @@ func TestALimitedRequestIsStillCountedByMetrics(t *testing.T) {
 	engine := mustEngine(t, Options{
 		Config:    config.AppConfig{Env: "production", Name: "gin-boilerplate"},
 		API:       []Registrar{fakeModule{prefix: "/thing"}},
+		Auth:      stubVerifier{sub: "user-42"},
 		Metrics:   m,
 		RateLimit: limitOptions(l),
 	})
 	admin := NewAdmin([]Registrar{metrics.NewHandler(m)})
 
-	if rec := call(t, engine, ""); rec.Code != http.StatusTooManyRequests {
+	if rec := call(t, engine, "abc.def.ghi"); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusTooManyRequests)
 	}
 

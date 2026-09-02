@@ -212,7 +212,7 @@ func TestPublicRoutesChangeNothingWhenAuthIsOff(t *testing.T) {
 	}
 }
 
-func TestAPublicRouteIsStillRateLimited(t *testing.T) {
+func TestAPublicRouteIsLeftToTheIngress(t *testing.T) {
 	silenceLogs(t)
 
 	l := &stubLimiter{allowed: 1}
@@ -227,13 +227,11 @@ func TestAPublicRouteIsStillRateLimited(t *testing.T) {
 		t.Fatalf("status = %d, want %d", got, http.StatusOK)
 	}
 
-	if len(l.keys) != 1 {
-		t.Fatalf("limiter consulted %d times, want 1: skipping auth must not skip the limiter, "+
-			"or the open half of the API is the unmetered half", len(l.keys))
-	}
-	if !strings.Contains(l.keys[0], ":ip:") {
-		t.Errorf("key = %q, want one keyed on the address: a public route has no subject to key on",
-			l.keys[0])
+	if len(l.keys) != 0 {
+		t.Errorf("limiter consulted %d times, want 0: a public route carries no subject, and "+
+			"keying on the address instead hands every caller behind one NAT a single bucket. "+
+			"Per-origin limiting sits at the ingress; if that ever goes away, this route is "+
+			"unmetered", len(l.keys))
 	}
 }
 

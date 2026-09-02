@@ -89,7 +89,7 @@ func New() *Metrics {
 	for _, f := range allFeatures {
 		m.features.WithLabelValues(string(f)).Set(0)
 	}
-	for _, result := range []string{"allow", "deny", "error", "canceled"} {
+	for _, result := range []string{"allow", "deny", "error", "canceled", "skipped"} {
 		m.rlDecisions.WithLabelValues(result)
 	}
 	for _, result := range []string{"ok", "error"} {

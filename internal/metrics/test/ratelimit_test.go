@@ -53,15 +53,16 @@ func degraded(t *testing.T, m *Metrics) (float64, bool) {
 func TestEveryDecisionSeriesExistsBeforeTheFirstRequest(t *testing.T) {
 	got := decisions(t, New())
 
-	for _, result := range []string{"allow", "deny", "error", "canceled"} {
+	want := []string{"allow", "deny", "error", "canceled", "skipped"}
+	for _, result := range want {
 		if _, ok := got[result]; !ok {
 			t.Errorf("result=%q is absent from a fresh registry: a counter series only appears "+
 				"once it first fires, so rate(...{result=%q}[5m]) > 0 reads as no data and the "+
 				"alert never evaluates", result, result)
 		}
 	}
-	if len(got) != 4 {
-		t.Errorf("series = %v, want exactly the four results", got)
+	if len(got) != len(want) {
+		t.Errorf("series = %v, want exactly %v", got, want)
 	}
 }
 

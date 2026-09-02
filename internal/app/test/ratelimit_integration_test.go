@@ -24,6 +24,7 @@ import (
 	. "gin-boilerplate/internal/app"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/http/middleware"
+	"gin-boilerplate/internal/http/reqctx"
 )
 
 const (
@@ -214,13 +215,17 @@ func TestTheLimiterFailsOpenWhenRedisIsUnreachable(t *testing.T) {
 	engine.Use(middleware.RateLimit(middleware.RateLimitOptions{
 		Limiter: redis_rate.NewLimiter(dead),
 		Limit:   redis_rate.Limit{Rate: 1, Burst: 1, Period: time.Second},
-		Key:     middleware.SubjectOrIP("failopen"),
+		Key:     middleware.SubjectOnly("failopen"),
 	}))
 	engine.GET(probePath, func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	for range 3 {
 		rec := httptest.NewRecorder()
-		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, probePath, nil))
+		req := httptest.NewRequest(http.MethodGet, probePath, nil)
+		// A subject is what makes the limiter reach for Redis at all; without one the key is
+		// empty, the middleware skips, and this test would pass without ever proving fail-open.
+		req = req.WithContext(reqctx.WithSubject(req.Context(), "user-fail-open"))
+		engine.ServeHTTP(rec, req)
 
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want %d: a limiter outage became a service outage",

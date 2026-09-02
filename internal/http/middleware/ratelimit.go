@@ -21,6 +21,7 @@ const (
 	resultDeny     = "deny"
 	resultError    = "error"
 	resultCanceled = "canceled"
+	resultSkipped  = "skipped"
 )
 
 type Recorder interface {
@@ -47,12 +48,12 @@ type RateLimitOptions struct {
 	Recorder Recorder
 }
 
-func SubjectOrIP(namespace string) KeyFunc {
+func SubjectOnly(namespace string) KeyFunc {
 	return func(c *gin.Context) string {
 		if sub := reqctx.Subject(c.Request.Context()); sub != "" {
 			return namespace + ":sub:" + sub
 		}
-		return namespace + ":ip:" + c.ClientIP()
+		return ""
 	}
 }
 
@@ -68,6 +69,12 @@ func RateLimit(o RateLimitOptions) gin.HandlerFunc {
 		ctx := c.Request.Context()
 
 		key := o.Key(c)
+		if key == "" {
+			rec.RateLimitDecision(resultSkipped)
+			c.Next()
+
+			return
+		}
 		limit := o.Limit
 
 		if route := c.FullPath(); route != "" {
