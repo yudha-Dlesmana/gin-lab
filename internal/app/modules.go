@@ -61,6 +61,7 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 				Burst:  cfg.RateLimit.Burst,
 				Period: time.Second,
 			},
+			PerRoute: rateLimitRoutes(),
 			Key:      middleware.SubjectOrIP(cfg.App.Name),
 			Recorder: metricSvc,
 		}
@@ -111,6 +112,10 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 		publisher: publisher,
 		consumer:  consumer,
 	}, nil
+}
+
+func rateLimitRoutes() map[string]redis_rate.Limit {
+	return map[string]redis_rate.Limit{}
 }
 
 func messageHandlers() map[string]messaging.Handler {

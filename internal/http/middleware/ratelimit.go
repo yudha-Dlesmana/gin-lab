@@ -42,6 +42,7 @@ type KeyFunc func(c *gin.Context) string
 type RateLimitOptions struct {
 	Limiter  Limiter
 	Limit    redis_rate.Limit
+	PerRoute map[string]redis_rate.Limit
 	Key      KeyFunc
 	Recorder Recorder
 }
@@ -66,7 +67,17 @@ func RateLimit(o RateLimitOptions) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
 
-		res, err := o.Limiter.Allow(ctx, o.Key(c), o.Limit)
+		key := o.Key(c)
+		limit := o.Limit
+
+		if route := c.FullPath(); route != "" {
+			if l, ok := o.PerRoute[c.Request.Method+" "+route]; ok {
+				limit = l
+				key += ":" + c.Request.Method + " " + route
+			}
+		}
+
+		res, err := o.Limiter.Allow(ctx, key, limit)
 		if err != nil {
 			if ctx.Err() != nil {
 				rec.RateLimitDecision(resultCanceled)
@@ -89,7 +100,7 @@ func RateLimit(o RateLimitOptions) gin.HandlerFunc {
 			slog.InfoContext(ctx, "rate limiter recovered")
 		}
 
-		c.Header("RateLimit-Limit", strconv.Itoa(o.Limit.Rate))
+		c.Header("RateLimit-Limit", strconv.Itoa(limit.Rate))
 		c.Header("RateLimit-Remaining", strconv.Itoa(res.Remaining))
 		c.Header("RateLimit-Reset", strconv.Itoa(ceilSeconds(res.ResetAfter)))
 
