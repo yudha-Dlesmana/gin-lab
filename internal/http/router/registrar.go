@@ -1,9 +1,9 @@
 package router
 
 import (
-	"gin-boilerplate/internal/http/middleware"
-
 	"github.com/gin-gonic/gin"
+
+	"gin-boilerplate/internal/http/middleware"
 )
 
 type Registrar interface {
