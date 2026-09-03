@@ -268,8 +268,7 @@ When Redis fails the limiter **fails open** — the request goes through, `ratel
 
 ## Adding a module
 
-Satu modul = satu tipe yang memenuhi `router.Registrar`:
-
+Modules reach the router through the `router.Registrar` contract:
 ```go
 type Registrar interface {
 	Prefix() string
@@ -277,11 +276,10 @@ type Registrar interface {
 }
 ```
 
-Contoh minimal:
-
+Example:
 ```go
-// internal/user/route.go
-func (h *Handler) Prefix() string { return "/users" }
+// internal/thing/route.go
+func (h *Handler) Prefix() string { return "/thing" }
 
 func (h *Handler) RegisterRoutes(g *gin.RouterGroup) {
 	g.GET("/:id", h.Get)
@@ -289,27 +287,42 @@ func (h *Handler) RegisterRoutes(g *gin.RouterGroup) {
 }
 ```
 
-Daftarkan di `internal/app/modules.go`:
-
+Register it in `internal/app/modules.go`:
 ```go
 api: []router.Registrar{
-	user.NewHandler(userSvc),
+	things.NewHandler(thingsSvc),
 },
 ```
 
-Route akhirnya `/api/v1/users/...`.
+The router mounts them under `/api/v1/thing/...`.
 
-**Route publik.** Kalau auth aktif tapi ada endpoint yang harus tetap terbuka, modul mendeklarasikannya sendiri:
-
+**Public routes.** When auth is on but an endpoint has to stay open, the module declares it itself:
 ```go
 func (h *Handler) PublicRoutes() []string {
-	return []string{"POST /login"}
+	return []string{"POST" + h.Prefix()}
 }
 ```
 
-Router memverifikasi ini saat start: prefix ganda antar modul → panic, entri tanpa method → panic, dan route yang diklaim publik tapi tidak pernah didaftarkan → panic. Salah ketik terdeteksi di boot, bukan saat produksi menolak trafik.
+**Per-route limits.** A route that needs a stricter limit declares its own:
+```go
+func (h *Handler) LimitedRoutes() map[string]middleware.RouteLimit {
+	return map[string]middleware.RouteLimit{
+		"GET " + h.Prefix() + "/:id": {Rate: 10, Burst: 10, Period: time.Minute},
+	}
+}
+```
 
-**Binding & validasi.** Pakai `bind.Error` supaya error validator jadi envelope yang benar:
+The router validates each declaration when it builds the engine. Startup stops on:
+- two modules claiming one prefix
+- an entry without a method, in either map
+- a route declared public that nobody registered
+- a route given a quota that nobody registered
+- one route limited twice
+- a `Burst` below 1, which would reject every request forever
+- a `Period` of zero, which would limit none
+
+
+**Binding and validation.** `bind.Error` turns a binding failure into an `*apperror.Error`, which `response.Error` then writes as the envelope with the matching status:
 
 ```go
 var in CreateUserInput
@@ -319,11 +332,11 @@ if err := c.ShouldBindJSON(&in); err != nil {
 }
 ```
 
-`bind.Error` membedakan body kelebihan ukuran (`PAYLOAD_TOO_LARGE`), gagal validasi per-field (`VALIDATION_FAILED` + `details`), dan JSON rusak.
+`bind.Error` branches on the error type: a body over the limit (`PAYLOAD_TOO_LARGE`), per-field validation failures (`VALIDATION_FAILED` with `details`), and a body that will not parse — `VALIDATION_FAILED` again, with no `details` to hand back.
 
-Upload multipart dibatasi `MaxMultipartMemory` 1 MiB di memori — sisanya ke file sementara.
+Multipart uploads keep 1 MiB in memory — `MaxMultipartMemory` on the engine — and anything past that spills to a temporary file.
 
-**Handler pesan.** Kalau RabbitMQ aktif, isi `messageHandlers()` di `internal/app/modules.go`:
+**Message handlers.** When RabbitMQ is enabled, register handlers in `messageHandlers()`, in `internal/app/modules.go`:
 
 ```go
 func messageHandlers() map[string]messaging.Handler {
@@ -333,7 +346,7 @@ func messageHandlers() map[string]messaging.Handler {
 }
 ```
 
-Kuncinya routing key. Consumer baru dibuat kalau map ini tidak kosong.
+Map keys are routing keys: the consumer looks up the incoming message's routing key and runs the handler it finds. A key nobody registered is nacked to the DLQ as `unhandled`.
 
 ---
 
@@ -388,7 +401,7 @@ Exporter dibungkus penghitung: `tracing_spans_exported_total{result}` memisahkan
 | --- | --- | --- |
 | `http_request_duration_seconds` | `method`, `path`, `status` | histogram latensi request publik |
 | `http_requests_in_flight` | — | request yang sedang diproses |
-| `ratelimit_decisions_total` | `result`: allow, deny, error, canceled | keputusan limiter |
+| `ratelimit_decisions_total` | `result`: allow, deny, error, canceled, skipped | keputusan limiter |
 | `ratelimit_degraded` | — | 1 saat limiter fail open |
 | `tracing_spans_exported_total` | `result`: ok, error | span terkirim vs ditolak |
 | `app_feature_enabled` | `feature`: redis, rabbitmq, minio, auth, ratelimit | 1 kalau fitur terpasang di pod itu |
