@@ -70,7 +70,9 @@ func newEngine(opts Options) (*gin.Engine, error) {
 		mw = append(mw, middleware.Auth(opts.Auth, skipAuth(public)))
 	}
 	if opts.RateLimit != nil {
-		mw = append(mw, middleware.RateLimit(*opts.RateLimit))
+		rl := *opts.RateLimit
+		rl.PerRoute = limitedRoutes(apiBasePath, opts.API)
+		mw = append(mw, middleware.RateLimit(rl))
 	}
 
 	engine.Use(mw...)
@@ -118,6 +120,32 @@ func publicRoutes(base string, mods []Registrar) map[string]struct{} {
 				panic(fmt.Sprintf("router: %T declares %q with no method", m, entry))
 			}
 			out[method+" "+base+path] = struct{}{}
+		}
+	}
+	return out
+}
+func limitedRoutes(base string, mods []Registrar) map[string]middleware.RouteLimit {
+	out := make(map[string]middleware.RouteLimit)
+	for _, m := range mods {
+		l, ok := m.(LimitedRouter)
+		if !ok {
+			continue
+		}
+		for entry, limit := range l.LimitedRoutes() {
+			method, path, found := strings.Cut(entry, " ")
+			if !found {
+				panic(fmt.Sprintf("router: %T limits %q with no method", m, entry))
+			}
+			if limit.Burst < 1 || limit.Period <= 0 {
+				panic(fmt.Sprintf("router: %T limits %q with %+v: a zero burst rejects every"+
+					"request and a zero period limits none", m, entry, limit))
+			}
+
+			key := method + " " + base + path
+			if _, dup := out[key]; dup {
+				panic(fmt.Sprintf("router: %q is limited twice", key))
+			}
+			out[key] = limit
 		}
 	}
 	return out

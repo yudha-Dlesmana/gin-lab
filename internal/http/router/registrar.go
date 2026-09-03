@@ -1,6 +1,10 @@
 package router
 
-import "github.com/gin-gonic/gin"
+import (
+	"gin-boilerplate/internal/http/middleware"
+
+	"github.com/gin-gonic/gin"
+)
 
 type Registrar interface {
 	Prefix() string
@@ -9,4 +13,8 @@ type Registrar interface {
 
 type PublicRouter interface {
 	PublicRoutes() []string
+}
+
+type LimitedRouter interface {
+	LimitedRoutes() map[string]middleware.RouteLimit
 }

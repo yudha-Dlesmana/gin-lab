@@ -43,9 +43,15 @@ type KeyFunc func(c *gin.Context) string
 type RateLimitOptions struct {
 	Limiter  Limiter
 	Limit    redis_rate.Limit
-	PerRoute map[string]redis_rate.Limit
+	PerRoute map[string]RouteLimit
 	Key      KeyFunc
 	Recorder Recorder
+}
+
+type RouteLimit struct {
+	Rate   int
+	Burst  int
+	Period time.Duration
 }
 
 func SubjectOnly(namespace string) KeyFunc {
@@ -79,7 +85,11 @@ func RateLimit(o RateLimitOptions) gin.HandlerFunc {
 
 		if route := c.FullPath(); route != "" {
 			if l, ok := o.PerRoute[c.Request.Method+" "+route]; ok {
-				limit = l
+				limit = redis_rate.Limit{
+					Rate:   l.Rate,
+					Burst:  l.Burst,
+					Period: l.Period,
+				}
 				key += ":" + c.Request.Method + " " + route
 			}
 		}
