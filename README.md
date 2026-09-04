@@ -1,17 +1,17 @@
 # Gin Boilerplate
 
-Boilerplate for a RESTful service in Go. This repository provides infrastructure, no business modules are included.
+Boilerplate for a RESTful service in Go. This repository provides infrastructure — no business modules are included.
 
 | Component | Role |
 | --- | --- |
-| Gin | HTTP framework; two separate engines - public and admin |
+| Gin | HTTP framework; two separate engines — public and admin |
 | Postgres | Required. Dialed at startup; the process exits if unreachable. |
 | Redis, MinIO, RabbitMQ | Optional (`REDIS_ENABLED`, `MINIO_ENABLED`, `RABBITMQ_ENABLED`) |
-| OpenTelemetry, prometheus | Cross-cutting, always on; OTLP/HTTP traces, private Prometheus registry on the admin port |
+| OpenTelemetry, Prometheus | Cross-cutting, always on; OTLP/HTTP traces, private Prometheus registry on the admin port |
 | Kubernetes | Deploy artifacts under `deploy/`, validated by kubeconform in CI |
 
 - Go 1.26.6, module `gin-boilerplate`
-- Latest release: `v0.2.0` (image di `ghcr.io/yudha-dlesmana/gin-boilerplate`)
+- Latest release: `v0.2.0` (image at `ghcr.io/yudha-dlesmana/gin-boilerplate`)
 
 ---
 
@@ -42,7 +42,7 @@ Boilerplate for a RESTful service in Go. This repository provides infrastructure
 | `migrations` | schema history: golang-migrate SQL files, embedded into the binary |
 | `docs` | generated OpenAPI: rebuilt from the swag annotations, never edited by hand |
 | `deploy` | Kubernetes manifests: Deployment, Service, PDB, PodMonitor, PrometheusRule; ConfigMap and Secret kept as untracked examples |
-| `make`   | Makefile targets: split by topic — go, db, docker, k8s, dev, ci |
+| `make` | Makefile targets: split by topic — go, db, docker, k8s, dev, ci |
 
 Every package has a `test/` subfolder — see [Test layout](#test-layout).
 
@@ -152,7 +152,6 @@ The bridge wraps the private identifiers in the same package rather than promoti
 
 ---
 
-
 ## Two ports
 
 The service listens on two ports: a public port carrying the business modules, and an admin port carrying the operational endpoints — health probes, metrics, and pprof — which **must not** be exposed publicly.
@@ -172,7 +171,6 @@ The service listens on two ports: a public port carrying the business modules, a
 The admin engine runs `Recovery()` alone — no auth, no rate limit, no trusted proxies. In Kubernetes the admin port stays out of the Service; PodMonitor scrapes the pod directly.
 
 ---
-
 
 ## Request flow
 
@@ -232,7 +230,7 @@ Errors, written by `response.Error`:
 | 4xx | `code`, `message`, `details` when present | never logged — a client mistake is not an incident |
 | 5xx | `code`, `message` | logged once by `response.Error` as `request failed`, cause included |
 
-### Kode error → status
+### Error code → HTTP status
 
 | Code | HTTP |
 | --- | --- |
@@ -256,11 +254,11 @@ Active when `AUTH_ENABLED=true`. Bearer tokens are verified against a remote JWK
 
 The parser requires `exp` and allows 30 seconds of leeway; the JWKS is re-fetched every 15 minutes.
 
-Public routes are declared by the module, not the router — see [Adding a module](#adding-a-module)
+Public routes are declared by the module, not the router — see [Adding a module](#adding-a-module).
 
 ### Rate limit
 
-Active when `RATELIMIT_ENABLED=true`, which **demands `REDIS_ENABLED=true`** — config refuses to start when Redis is off. Quota lives in Redis (`redis_rate`), keyed by the JWT subject. A request without one is recorded as `skipped` and passed along: per-origin limiting belongs to the ingress. Every response the limiter rules on carries `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`; a rejected one adds `Retry-After`.
+Active when `RATELIMIT_ENABLED=true`, which **requires `REDIS_ENABLED=true`** — config refuses to start when Redis is off. Quota lives in Redis (`redis_rate`), keyed by the JWT subject. A request without one is recorded as `skipped` and passed along: per-origin limiting belongs to the ingress. Every response the limiter rules on carries `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`; a rejected one adds `Retry-After`.
 
 When Redis fails the limiter **fails open** — the request goes through, `ratelimit_degraded` flips to 1, and one warn line is written per transition, not per request. Recovery is symmetric. A request whose context is already gone is recorded as `canceled` and passed along untouched.
 
@@ -299,7 +297,7 @@ The router mounts them under `/api/v1/thing/...`.
 **Public routes.** When auth is on but an endpoint has to stay open, the module declares it itself:
 ```go
 func (h *Handler) PublicRoutes() []string {
-	return []string{"POST" + h.Prefix()}
+	return []string{"POST " + h.Prefix()}
 }
 ```
 
@@ -320,7 +318,6 @@ The router validates each declaration when it builds the engine. Startup stops o
 - one route limited twice
 - a `Burst` below 1, which would reject every request forever
 - a `Period` of zero, which would limit none
-
 
 **Binding and validation.** `bind.Error` turns a binding failure into an `*apperror.Error`, which `response.Error` then writes as the envelope with the matching status:
 
@@ -349,8 +346,6 @@ func messageHandlers() map[string]messaging.Handler {
 Map keys are routing keys: the consumer looks up the incoming message's routing key and runs the handler it finds. A key nobody registered is nacked to the DLQ as `unhandled`.
 
 ---
-
-
 
 ## Configuration
 
@@ -430,6 +425,8 @@ Optional features default to off in code: `AUTH_ENABLED`, `RATELIMIT_ENABLED`,
 `REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` turns them all on
 for local work. Tracing has no flag — the exporter is always installed, so
 `TRACING_ENDPOINT` is always required.
+
+---
 
 ## Observability
 
