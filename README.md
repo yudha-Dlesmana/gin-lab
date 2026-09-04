@@ -349,9 +349,7 @@ Map keys are routing keys: the consumer looks up the incoming message's routing 
 
 ## Configuration
 
-`config.Load` reads the environment, then `.env`, then its own defaults, and validates
-through `validate` struct tags and struct-level rules: any violation stops the process
-before anything is dialed:
+`config.Load` reads the environment, then `.env`, then its own defaults, and validates through `validate` struct tags and struct-level rules: any violation stops the process before anything is dialed:
 
 ```
 fatal  error=load config:
@@ -370,12 +368,9 @@ Cross-field validation rules:
 - `RATELIMIT_ENABLED=true` requires `REDIS_ENABLED=true` — Redis stores the limiter's state
 - **outbound budget** (`OUTBOUND_*`): `MAX_ATTEMPTS × TIMEOUT` plus backoff (`RETRY_BASE_DELAY`) must stay under `HTTP_HANDLER_TIMEOUT`, so retries never spend the deadline of the request they serve
 
-The last two cross two structs, which a tag cannot express; they live in
-`RegisterStructValidation` and report the offending env var by name.
+The rate-limit and outbound-budget rules compare fields across structs, which a tag cannot reach. They live in `configInvariants` and name the offending env var.
 
-Optional features are validated with `required_if`: most `AUTH_*`, `RATELIMIT_*`,
-`REDIS_*`, `RABBITMQ_*`, and `MINIO_*` fields only become mandatory once their own
-`*_ENABLED=true`. With the flag off their values may be empty entirely.
+Optional features are validated with `required_if` and `excluded_unless`: most `AUTH_*`, `RATELIMIT_*`, `REDIS_*`, `RABBITMQ_*`, and `MINIO_*` fields become mandatory once their own `*_ENABLED=true`, and are rejected — not merely unrequired — while it is `false`. With the flag off they must unset.
 
 Values checked against a fixed set:
 
