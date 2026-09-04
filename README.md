@@ -350,11 +350,13 @@ Map keys are routing keys: the consumer looks up the incoming message's routing 
 
 ---
 
-## Konfigurasi
 
-Sumber: file `.env` (opsional) lalu environment variable — env always menang. Tidak ada file config lain.
 
-Config divalidasi sekali di `config.Load` dengan struct tag `validate`. Kalau ada yang salah, proses berhenti sebelum satu koneksi pun dibuka, dan pesannya menyebut nama variabel environment, bukan nama field Go:
+## Configuration
+
+`config.Load` reads the environment, then `.env`, then its own defaults, and validates
+through `validate` struct tags and struct-level rules: any violation stops the process
+before anything is dialed:
 
 ```
 fatal  error=load config:
@@ -362,7 +364,7 @@ fatal  error=load config:
  - POSTGRES_USER is a required field
 ```
 
-Beberapa aturan bersifat lintas-field:
+Cross-field validation rules:
 
 - `ADMIN_PORT` ≠ `PORT`
 - `HTTP_READ_HEADER_TIMEOUT` ≤ `HTTP_READ_TIMEOUT` ≤ `HTTP_WRITE_TIMEOUT`
@@ -370,20 +372,64 @@ Beberapa aturan bersifat lintas-field:
 - `SHUTDOWN_DRAIN_DELAY` ≤ `SHUTDOWN_TIMEOUT`
 - `POSTGRES_MAX_IDLE_CONNECTIONS` ≤ `POSTGRES_MAX_OPEN_CONNECTIONS`
 - `RABBITMQ_RECONNECT_MAX_DELAY` ≥ `RABBITMQ_RECONNECT_BASE_DELAY`
-- `RATELIMIT_ENABLED=true` menuntut `REDIS_ENABLED=true` — limiter tidak punya tempat menyimpan bucket kalau Redis mati
-- **budget outbound**: `MAX_ATTEMPTS × TIMEOUT` ditambah seluruh backoff harus lebih kecil dari `HTTP_HANDLER_TIMEOUT`, supaya retry ke hulu tidak pernah menghabiskan deadline request yang memanggilnya
+- `RATELIMIT_ENABLED=true` requires `REDIS_ENABLED=true` — Redis stores the limiter's state
+- **outbound budget** (`OUTBOUND_*`): `MAX_ATTEMPTS × TIMEOUT` plus backoff (`RETRY_BASE_DELAY`) must stay under `HTTP_HANDLER_TIMEOUT`, so retries never spend the deadline of the request they serve
 
-Infra opsional divalidasi `required_if`: field `REDIS_*`, `MINIO_*`, `RABBITMQ_*` baru wajib kalau `*_ENABLED=true`. Dengan flag mati, nilainya boleh kosong sepenuhnya.
+The last two cross two structs, which a tag cannot express; they live in
+`RegisterStructValidation` and report the offending env var by name.
 
-`TRUSTED_PROXIES` menerima daftar CIDR; `0.0.0.0/0` dan `::/0` ditolak. Kosongkan kalau tidak ada proxy di depan.
+Optional features are validated with `required_if`: most `AUTH_*`, `RATELIMIT_*`,
+`REDIS_*`, `RABBITMQ_*`, and `MINIO_*` fields only become mandatory once their own
+`*_ENABLED=true`. With the flag off their values may be empty entirely.
 
-Field rahasia bertipe `config.Secret`: `String()`, `GoString()`, dan `MarshalJSON()` semuanya mengembalikan `[REDACTED]`, jadi tidak bocor lewat `%v` atau dump JSON. Pakai `.Reveal()` kalau memang butuh nilainya.
+Values checked against a fixed set:
 
-Daftar lengkap variabel ada di [.env.example](.env.example). Grup besar: `HTTP_*`, `OUTBOUND_*`, `AUTH_*`, `RATELIMIT_*`, `SHUTDOWN_*`, `POSTGRES_*`, `REDIS_*`, `RABBITMQ_*`, `MINIO_*`, `TRACING_*`, `PPROF_*`.
+| Variable | Accepted |
+| --- | --- |
+| `ENV` | `development`, `production` |
+| `LOG_LEVEL` | `debug`, `info`, `warn`, `error` |
+| `POSTGRES_SSL_MODE` | `disable`, `require`, `verify-ca`, `verify-full` |
+| `AUTH_ALGORITHMS` | `RS256`, `RS384`, `RS512`, `ES256`, `ES384`, `ES512` |
+| `MINIO_USE_SSL` | `true`, `false` — a string, not a bool: `1` and `TRUE` are rejected |
 
-Fitur opsional default mati di kode: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` menyalakan semuanya untuk lokal. Tracing tidak punya flag — exporter always dipasang, jadi `TRACING_ENDPOINT` wajib valid.
+Values checked against a range:
 
----
+| Variable | Range |
+| --- | --- |
+| `OUTBOUND_MAX_ATTEMPTS` | 1–5 |
+| `REDIS_DB` | 0–15 |
+| `RABBITMQ_PREFETCH` | 1–1000 |
+| `TRACING_SAMPLE_RATIO` | 0–1 |
+| `HTTP_MAX_HEADER_BYTES` | ≥ 4096 |
+| `HTTP_MAX_BODY_BYTES` | ≥ 1024 |
+| `OUTBOUND_BREAKER_FAILURES`, `RATELIMIT_RPS`, `RATELIMIT_BURST`, `POSTGRES_MAX_OPEN_CONNECTIONS`, `REDIS_POOL_SIZE` | ≥ 1 |
+| `PPROF_BLOCK_PROFILE_RATE`, `PPROF_MUTEX_PROFILE_FRACTION` | ≥ 0 |
+
+Durations have floors too: 1s for the HTTP, startup, shutdown, Postgres lifetime, and
+breaker reset timeouts, 100ms for `OUTBOUND_TIMEOUT` and the RabbitMQ publish and
+reconnect base delays, 10ms for `OUTBOUND_RETRY_BASE_DELAY` and the Redis timeouts.
+`SHUTDOWN_DRAIN_DELAY` is the one that may be zero.
+
+Some values are checked for shape rather than size. `TRUSTED_PROXIES` takes a list of
+CIDRs; `0.0.0.0/0` and `::/0` are rejected — leave it empty when nothing proxies in
+front. `PORT` and every `*_PORT` must be numeric, and `AUTH_JWKS_URL` and
+`TRACING_ENDPOINT` must parse as HTTP URLs.
+
+Secret fields use `config.Secret`: `String()`, `GoString()`, and `MarshalJSON()` all
+return `[REDACTED]`, so they never leak through `%v` or a JSON dump. Call `.Reveal()`
+when the value itself is needed. Credentials — `POSTGRES_USER`, `POSTGRES_PASSWORD`,
+`MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` — deliberately have no defaults, so boot fails
+until the operator supplies them.
+
+The full variable list lives in [.env.example](.env.example). Groups: `HTTP_*`,
+`OUTBOUND_*`, `AUTH_*`, `RATELIMIT_*`, `STARTUP_*`, `SHUTDOWN_*`, `POSTGRES_*`,
+`REDIS_*`, `RABBITMQ_*`, `MINIO_*`, `TRACING_*`, `PPROF_*`, plus the standalone
+`SERVICE_NAME`, `ENV`, `LOG_LEVEL`, `PORT`, and `ADMIN_PORT`.
+
+Optional features default to off in code: `AUTH_ENABLED`, `RATELIMIT_ENABLED`,
+`REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` turns them all on
+for local work. Tracing has no flag — the exporter is always installed, so
+`TRACING_ENDPOINT` is always required.
 
 ## Observability
 
@@ -426,7 +472,7 @@ curl -o cpu.pprof 'localhost:4040/debug/pprof/profile?seconds=15'
 
 Aktif kalau `RABBITMQ_ENABLED=true`.
 
-**Koneksi.** `messaging.Conn` punya supervisor sendiri yang hidup lebih lama dari context boot: kalau koneksi putus, ia redial dengan backoff `RECONNECT_BASE_DELAY` → `RECONNECT_MAX_DELAY` dan mendeklarasikan ulang topologi. Kegagalan broker tidak mematikan proses; `/health/ready` yang akan melaporkannya.
+**Koneksi.** `messaging.Conn` punya supervisor sendiri yang hidup lebih lama dari context boot: kalau koneksi putus, ia redial dengan backoff "RABBITMQ "`RECONNECT_BASE_DELAY` → `RECONNECT_MAX_DELAY` dan mendeklarasikan ulang topologi. Kegagalan broker tidak mematikan proses; `/health/ready` yang akan melaporkannya.
 
 **Topologi** dideklarasikan saat connect: exchange utama, queue utama, plus dead letter `<exchange>.dlq` / `<queue>.dlq`.
 
@@ -445,7 +491,7 @@ Saat shutdown, consumer dihentikan lebih dulu (sebelum drain delay) supaya pesan
 `httpclient.New(cfg.Outbound, baseURL)` merakit `http.Client` dengan rantai transport, dari luar ke dalam:
 
 ```
-retry (OUTBOUND_MAX_ATTEMPTS, backoff eksponensial dari RETRY_BASE_DELAY)
+retry (OUTBOUND_RETRY_BASE_DELAY)
   └─ circuit breaker (OUTBOUND_BREAKER_FAILURES, reset OUTBOUND_BREAKER_RESET)
        └─ propagasi X-Request-Id
             └─ otelhttp
