@@ -76,15 +76,15 @@ type ProfilingConfig struct {
 }
 type AuthConfig struct {
 	Enabled    bool     `mapstructure:"AUTH_ENABLED"`
-	JWKSURL    string   `mapstructure:"AUTH_JWKS_URL" validate:"required_if=Enabled true,omitempty,http_url"`
-	Issuer     string   `mapstructure:"AUTH_ISSUER" validate:"required_if=Enabled true"`
-	Audience   string   `mapstructure:"AUTH_AUDIENCE" validate:"required_if=Enabled true"`
-	Algorithms []string `mapstructure:"AUTH_ALGORITHMS" validate:"required_if=Enabled true,omitempty,dive,oneof=RS256 RS384 RS512 ES256 ES384 ES512"`
+	JWKSURL    string   `mapstructure:"AUTH_JWKS_URL" validate:"requiredifon=AUTH_ENABLED,excludedunlesson=AUTH_ENABLED,omitempty,http_url"`
+	Issuer     string   `mapstructure:"AUTH_ISSUER" validate:"requiredifon=AUTH_ENABLED,excludedunlesson=AUTH_ENABLED"`
+	Audience   string   `mapstructure:"AUTH_AUDIENCE" validate:"requiredifon=AUTH_ENABLED,excludedunlesson=AUTH_ENABLED"`
+	Algorithms []string `mapstructure:"AUTH_ALGORITHMS" validate:"requiredifon=AUTH_ENABLED,excludedunlesson=AUTH_ENABLED,omitempty,dive,oneof=RS256 RS384 RS512 ES256 ES384 ES512"`
 }
 type RateLimitConfig struct {
 	Enabled bool `mapstructure:"RATELIMIT_ENABLED"`
-	RPS     int  `mapstructure:"RATELIMIT_RPS" validate:"required_if=Enabled true,omitempty,gte=1"`
-	Burst   int  `mapstructure:"RATELIMIT_BURST" validate:"required_if=Enabled true,omitempty,gte=1"`
+	RPS     int  `mapstructure:"RATELIMIT_RPS" validate:"requiredifon=RATELIMIT_ENABLED,excludedunlesson=RATELIMIT_ENABLED,omitempty,gte=1"`
+	Burst   int  `mapstructure:"RATELIMIT_BURST" validate:"requiredifon=RATELIMIT_ENABLED,excludedunlesson=RATELIMIT_ENABLED,omitempty,gte=1"`
 }
 
 type Secret string
@@ -107,36 +107,36 @@ type PostgresConfig struct {
 }
 type RedisConfig struct {
 	Enabled      bool          `mapstructure:"REDIS_ENABLED"`
-	Host         string        `mapstructure:"REDIS_HOST" validate:"required_if=Enabled true"`
-	Port         string        `mapstructure:"REDIS_PORT" validate:"required_if=Enabled true,omitempty,numeric"`
-	Password     Secret        `mapstructure:"REDIS_PASSWORD"`
-	Db           int           `mapstructure:"REDIS_DB" validate:"gte=0,lte=15"`
-	DialTimeout  time.Duration `mapstructure:"REDIS_DIAL_TIMEOUT" validate:"required_if=Enabled true,omitempty,gtedur=10ms"`
-	ReadTimeout  time.Duration `mapstructure:"REDIS_READ_TIMEOUT" validate:"required_if=Enabled true,omitempty,gtedur=10ms"`
-	WriteTimeout time.Duration `mapstructure:"REDIS_WRITE_TIMEOUT" validate:"required_if=Enabled true,omitempty,gtedur=10ms"`
-	PoolSize     int           `mapstructure:"REDIS_POOL_SIZE" validate:"required_if=Enabled true,omitempty,gte=1"`
+	Host         string        `mapstructure:"REDIS_HOST" validate:"requiredifon=REDIS_ENABLED,excludedunlesson=REDIS_ENABLED"`
+	Port         string        `mapstructure:"REDIS_PORT" validate:"requiredifon=REDIS_ENABLED,excludedunlesson=REDIS_ENABLED,omitempty,numeric"`
+	Password     Secret        `mapstructure:"REDIS_PASSWORD" validate:"excludedunlesson=REDIS_ENABLED"`
+	Db           int           `mapstructure:"REDIS_DB" validate:"excludedunlesson=REDIS_ENABLED,gte=0,lte=15"`
+	DialTimeout  time.Duration `mapstructure:"REDIS_DIAL_TIMEOUT" validate:"requiredifon=REDIS_ENABLED,excludedunlesson=REDIS_ENABLED,omitempty,gtedur=10ms"`
+	ReadTimeout  time.Duration `mapstructure:"REDIS_READ_TIMEOUT" validate:"requiredifon=REDIS_ENABLED,excludedunlesson=REDIS_ENABLED,omitempty,gtedur=10ms"`
+	WriteTimeout time.Duration `mapstructure:"REDIS_WRITE_TIMEOUT" validate:"requiredifon=REDIS_ENABLED,excludedunlesson=REDIS_ENABLED,omitempty,gtedur=10ms"`
+	PoolSize     int           `mapstructure:"REDIS_POOL_SIZE" validate:"requiredifon=REDIS_ENABLED,excludedunlesson=REDIS_ENABLED,omitempty,gte=1"`
 }
 type RabbitConfig struct {
 	Enabled            bool          `mapstructure:"RABBITMQ_ENABLED"`
-	Host               string        `mapstructure:"RABBITMQ_HOST" validate:"required_if=Enabled true"`
-	Port               string        `mapstructure:"RABBITMQ_PORT" validate:"required_if=Enabled true,omitempty,numeric"`
-	User               string        `mapstructure:"RABBITMQ_USER" validate:"required_if=Enabled true"`
-	Password           Secret        `mapstructure:"RABBITMQ_PASSWORD" validate:"required_if=Enabled true"`
-	Vhost              string        `mapstructure:"RABBITMQ_VHOST" validate:"required_if=Enabled true"`
-	Exchange           string        `mapstructure:"RABBITMQ_EXCHANGE" validate:"required_if=Enabled true"`
-	Queue              string        `mapstructure:"RABBITMQ_QUEUE" validate:"required_if=Enabled true"`
-	Prefetch           int           `mapstructure:"RABBITMQ_PREFETCH" validate:"required_if=Enabled true,omitempty,gte=1,lte=1000"`
-	PublishTimeout     time.Duration `mapstructure:"RABBITMQ_PUBLISH_TIMEOUT" validate:"required_if=Enabled true,omitempty,gtedur=100ms"`
-	ReconnectBaseDelay time.Duration `mapstructure:"RABBITMQ_RECONNECT_BASE_DELAY" validate:"required_if=Enabled true,omitempty,gtedur=100ms"`
-	ReconnectMaxDelay  time.Duration `mapstructure:"RABBITMQ_RECONNECT_MAX_DELAY" validate:"required_if=Enabled true,omitempty,gtefield=ReconnectBaseDelay"`
+	Host               string        `mapstructure:"RABBITMQ_HOST" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED"`
+	Port               string        `mapstructure:"RABBITMQ_PORT" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,numeric"`
+	User               string        `mapstructure:"RABBITMQ_USER" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED"`
+	Password           Secret        `mapstructure:"RABBITMQ_PASSWORD" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED"`
+	Vhost              string        `mapstructure:"RABBITMQ_VHOST" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED"`
+	Exchange           string        `mapstructure:"RABBITMQ_EXCHANGE" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED"`
+	Queue              string        `mapstructure:"RABBITMQ_QUEUE" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED"`
+	Prefetch           int           `mapstructure:"RABBITMQ_PREFETCH" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,gte=1,lte=1000"`
+	PublishTimeout     time.Duration `mapstructure:"RABBITMQ_PUBLISH_TIMEOUT" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,gtedur=100ms"`
+	ReconnectBaseDelay time.Duration `mapstructure:"RABBITMQ_RECONNECT_BASE_DELAY" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,gtedur=100ms"`
+	ReconnectMaxDelay  time.Duration `mapstructure:"RABBITMQ_RECONNECT_MAX_DELAY" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,gtefield=ReconnectBaseDelay"`
 }
 type MinioConfig struct {
 	Enabled   bool   `mapstructure:"MINIO_ENABLED"`
-	Endpoint  string `mapstructure:"MINIO_ENDPOINT" validate:"required_if=Enabled true"`
-	AccessKey string `mapstructure:"MINIO_ACCESS_KEY" validate:"required_if=Enabled true"`
-	SecretKey Secret `mapstructure:"MINIO_SECRET_KEY" validate:"required_if=Enabled true"`
-	Bucket    string `mapstructure:"MINIO_BUCKET" validate:"required_if=Enabled true"`
-	UseSSL    string `mapstructure:"MINIO_USE_SSL" validate:"required_if=Enabled true,omitempty,oneof=true false"`
+	Endpoint  string `mapstructure:"MINIO_ENDPOINT" validate:"requiredifon=MINIO_ENABLED,excludedunlesson=MINIO_ENABLED"`
+	AccessKey string `mapstructure:"MINIO_ACCESS_KEY" validate:"requiredifon=MINIO_ENABLED,excludedunlesson=MINIO_ENABLED"`
+	SecretKey Secret `mapstructure:"MINIO_SECRET_KEY" validate:"requiredifon=MINIO_ENABLED,excludedunlesson=MINIO_ENABLED"`
+	Bucket    string `mapstructure:"MINIO_BUCKET" validate:"requiredifon=MINIO_ENABLED,excludedunlesson=MINIO_ENABLED"`
+	UseSSL    string `mapstructure:"MINIO_USE_SSL" validate:"requiredifon=MINIO_ENABLED,excludedunlesson=MINIO_ENABLED,omitempty,oneof=true false"`
 }
 
 func (c AppConfig) Addr() string {
