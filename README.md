@@ -370,7 +370,7 @@ Cross-field validation rules:
 
 The rate-limit and outbound-budget rules compare fields across structs, which a tag cannot reach. They live in `configInvariants` and name the offending env var.
 
-Optional features are validated with `required_if` and `excluded_unless`: most `AUTH_*`, `RATELIMIT_*`, `REDIS_*`, `RABBITMQ_*`, and `MINIO_*` fields become mandatory once their own `*_ENABLED=true`, and are rejected — not merely unrequired — while it is `false`. With the flag off they must unset.
+Optional features are validated with custom tags, `requiredifon` and `excludedunlesson`, which name the flag by its env var. Every `AUTH_*`, `RATELIMIT_*`, `REDIS_*`, `RABBITMQ_*`, and `MINIO_*` field must stay unset while its own `*_ENABLED` is `false`. Every field except `REDIS_PASSWORD` and `REDIS_DB` becomes mandatory once the flag is `true`.
 
 Values checked against a fixed set:
 
