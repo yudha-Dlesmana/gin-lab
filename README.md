@@ -83,7 +83,7 @@ make migrate-up
 make dev          # air, hot reload; or: go run ./cmd/server
 ```
 
-`.env.example` enables every optional feature — turn off whatever you are not running before `make dev`.
+.env.example enables every optional feature. Turning one off means clearing its whole group — a leftover value fails the boot.
 
 With `ENV=development`, `http://localhost:4041/` redirects to the Swagger UI.
 
@@ -380,7 +380,7 @@ Values checked against a fixed set:
 | `LOG_LEVEL` | `debug`, `info`, `warn`, `error` |
 | `POSTGRES_SSL_MODE` | `disable`, `require`, `verify-ca`, `verify-full` |
 | `AUTH_ALGORITHMS` | `RS256`, `RS384`, `RS512`, `ES256`, `ES384`, `ES512` |
-| `MINIO_USE_SSL` | `true`, `false` — a string, not a bool: `1` and `TRUE` are rejected |
+| `MINIO_USE_SSL` | `true`, `false` |
 
 Values checked against a range:
 
@@ -395,31 +395,46 @@ Values checked against a range:
 | `OUTBOUND_BREAKER_FAILURES`, `RATELIMIT_RPS`, `RATELIMIT_BURST`, `POSTGRES_MAX_OPEN_CONNECTIONS`, `REDIS_POOL_SIZE` | ≥ 1 |
 | `PPROF_BLOCK_PROFILE_RATE`, `PPROF_MUTEX_PROFILE_FRACTION` | ≥ 0 |
 
-Durations have floors too: 1s for the HTTP, startup, shutdown, Postgres lifetime, and
-breaker reset timeouts, 100ms for `OUTBOUND_TIMEOUT` and the RabbitMQ publish and
-reconnect base delays, 10ms for `OUTBOUND_RETRY_BASE_DELAY` and the Redis timeouts.
-`SHUTDOWN_DRAIN_DELAY` is the one that may be zero.
+Durations are checked against a lower bound:
 
-Some values are checked for shape rather than size. `TRUSTED_PROXIES` takes a list of
-CIDRs; `0.0.0.0/0` and `::/0` are rejected — leave it empty when nothing proxies in
-front. `PORT` and every `*_PORT` must be numeric, and `AUTH_JWKS_URL` and
-`TRACING_ENDPOINT` must parse as HTTP URLs.
+| Lower bound | Variable |
+| --- | --- |
+| 1s | `HTTP_READ_HEADER_TIMEOUT`, `HTTP_READ_TIMEOUT`, `HTTP_WRITE_TIMEOUT`, `HTTP_HANDLER_TIMEOUT`, `HTTP_IDLE_TIMEOUT`, `STARTUP_TIMEOUT`, `SHUTDOWN_TIMEOUT`, `OUTBOUND_BREAKER_RESET`, `POSTGRES_CONNECTION_MAX_LIFETIME` |
+| 100ms | `OUTBOUND_TIMEOUT`, `RABBITMQ_PUBLISH_TIMEOUT`, `RABBITMQ_RECONNECT_BASE_DELAY` |
+| 10ms | `OUTBOUND_RETRY_BASE_DELAY`, `REDIS_DIAL_TIMEOUT`, `REDIS_READ_TIMEOUT`, `REDIS_WRITE_TIMEOUT` |
+| 0s | `SHUTDOWN_DRAIN_DELAY` — the one that may be zero |
 
-Secret fields use `config.Secret`: `String()`, `GoString()`, and `MarshalJSON()` all
-return `[REDACTED]`, so they never leak through `%v` or a JSON dump. Call `.Reveal()`
-when the value itself is needed. Credentials — `POSTGRES_USER`, `POSTGRES_PASSWORD`,
-`MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` — deliberately have no defaults, so boot fails
-until the operator supplies them.
+`RABBITMQ_RECONNECT_MAX_DELAY` has no lower bound of its own; it only has to be at least
+`RABBITMQ_RECONNECT_BASE_DELAY`.
 
-The full variable list lives in [.env.example](.env.example). Groups: `HTTP_*`,
-`OUTBOUND_*`, `AUTH_*`, `RATELIMIT_*`, `STARTUP_*`, `SHUTDOWN_*`, `POSTGRES_*`,
-`REDIS_*`, `RABBITMQ_*`, `MINIO_*`, `TRACING_*`, `PPROF_*`, plus the standalone
-`SERVICE_NAME`, `ENV`, `LOG_LEVEL`, `PORT`, and `ADMIN_PORT`.
+Some values are checked for shape rather than size:
 
-Optional features default to off in code: `AUTH_ENABLED`, `RATELIMIT_ENABLED`,
-`REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` turns them all on
-for local work. Tracing has no flag — the exporter is always installed, so
-`TRACING_ENDPOINT` is always required.
+| Variable | Shape |
+| --- | --- |
+| `PORT`, `ADMIN_PORT`, `POSTGRES_PORT`, `REDIS_PORT`, `RABBITMQ_PORT` | numeric |
+| `AUTH_JWKS_URL`, `TRACING_ENDPOINT` | a URL with an `http` or `https` scheme |
+| `TRUSTED_PROXIES` | a list of CIDRs; `0.0.0.0/0` and `::/0` are rejected |
+
+Leave `TRUSTED_PROXIES` empty when nothing proxies in front.
+
+Secret fields use `config.Secret`: `String()`, `GoString()`, and `MarshalJSON()` all return `[REDACTED]`, so they never leak through `%v` or a JSON dump. Call `.Reveal()` when the value itself is needed. None of the credentials below carry a default.
+
+| Variable | Redacted | Required |
+| --- | --- | --- |
+| `POSTGRES_USER` | no | always |
+| `POSTGRES_PASSWORD` | yes | always |
+| `REDIS_PASSWORD` | yes | never |
+| `RABBITMQ_PASSWORD` | yes | with `RABBITMQ_ENABLED` |
+| `MINIO_ACCESS_KEY` | no | with `MINIO_ENABLED` |
+| `MINIO_SECRET_KEY` | yes | with `MINIO_ENABLED` |
+
+
+The full variable list lives in [.env.example](.env.example). Groups: `HTTP_*`, `OUTBOUND_*`, `AUTH_*`, `RATELIMIT_*`, `STARTUP_*`, `SHUTDOWN_*`, `POSTGRES_*`, `REDIS_*`, `RABBITMQ_*`, `MINIO_*`, `TRACING_*`, `PPROF_*`, plus the standalone `SERVICE_NAME`, `ENV`, `LOG_LEVEL`, `PORT`, `ADMIN_PORT`, and `TRUSTED_PROXIES`.
+
+Postgres and tracing are required: the database is always dialed and the exporter always
+installed, so `POSTGRES_*` and `TRACING_*` are validated on every boot.
+
+Optional features default to off in code: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` sets their flags to `true` with each group filled in.
 
 ---
 
