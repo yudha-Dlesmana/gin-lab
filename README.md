@@ -44,7 +44,7 @@ Boilerplate for a RESTful service in Go. This repository provides infrastructure
 | `deploy` | Kubernetes manifests: Deployment, Service, Ingress, PDB, PodMonitor, PrometheusRule; ConfigMap and Secret kept as untracked examples |
 | `make` | Makefile targets: split by topic — go, db, docker, k8s, dev, ci |
 
-Every package has a `test/` subfolder — see [Test layout](#test-layout).
+Every package that carries tests keeps them in a `test/` subfolder — `docs` is the one exception, being generated. See [Test layout](#test-layout).
 
 ---
 
@@ -355,9 +355,14 @@ Map keys are routing keys: the consumer looks up the incoming message's routing 
 `config.Load` reads the environment, then `.env`, then its own defaults, and validates through `validate` struct tags and struct-level rules: any violation stops the process before anything is dialed:
 
 ```
-fatal  error=load config:
- - HTTP_HANDLER_TIMEOUT must be less than HTTP_WRITE_TIMEOUT
- - POSTGRES_USER is a required field
+ERROR fatal error="\n - HTTP_HANDLER_TIMEOUT must be less than WriteTimeout\n - POSTGRES_USER is a required field"
+```
+
+Two things about that line. It comes from slog's default handler, not the one `logging.Setup` installs — a config failure happens before the logger is built, so the newlines arrive escaped. And a cross-field message names the Go field it compares against (`WriteTimeout`), not the env var: the tag name function renames the field that failed, not the parameter. The feature-flag rules are unambiguous either way, since the flag is spelled out in the tag itself:
+
+```
+ - AUTH_JWKS_URL is required while AUTH_ENABLED is true
+ - REDIS_PORT must stay unset while REDIS_ENABLED is false
 ```
 
 Cross-field validation rules:
