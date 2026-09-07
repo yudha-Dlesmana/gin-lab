@@ -535,7 +535,7 @@ Di Kubernetes, `terminationGracePeriodSeconds: 45` harus lebih besar dari `SHUTD
 
 ---
 
-## Migrasi
+## Migrations
 
 File SQL ada di `migrations/` dan di-embed ke binary lewat `go:embed`. Ada dua cara menjalankannya:
 
@@ -544,7 +544,7 @@ make migrate-up                 # CLI golang-migrate, untuk lokal
 ./server migrate                # subcommand binary, dipakai init container
 ```
 
-Keduanya membaca skema yang sama. `./server migrate` memakai config yang sama dengan server, jadi init container di `deploy/deployment.yaml` cukup memakai `envFrom` yang identik — tidak ada DSN kedua yang bisa melenceng. DSN-nya di-rewrite ke skema `pgx5://` supaya golang-migrate memakai driver pgx yang sama dengan aplikasi.
+Keduanya menjalankan isi yang sama, tapi dari sumber berbeda: CLI membaca file di `migrations/`, binary membaca salinan yang sudah di-embed saat build. Jadi file `.sql` baru belum terlihat oleh `./server migrate` sampai binary di-build ulang, dan init container hanya menjalankan migrasi yang ada saat image itu dibuat. `./server migrate` memakai config yang sama dengan server, jadi init container di `deploy/deployment.yaml` cukup memakai `envFrom` yang identik — tidak ada DSN kedua yang bisa melenceng. DSN-nya di-rewrite ke skema `pgx5://` supaya golang-migrate memakai driver pgx yang sama dengan aplikasi.
 
 Buat migrasi baru:
 
