@@ -670,13 +670,14 @@ Yang datang dari [Dockerfile](Dockerfile): `alpine:3.24` plus `ca-certificates`,
 
 ---
 
-## Batas yang diketahui
+## Known limitations
 
-- Belum ada modul bisnis. `api` dan `messageHandlers()` kosong secara sengaja.
-- **otelgin belum terpasang.** `router.Options` punya field `Tracing bool`, tapi `app.New` tidak pernah mengisinya, jadi nilainya always `false` dan middleware otelgin tidak ikut dipasang. Trace tetap terbentuk untuk GORM, Redis, HTTP keluar, dan RabbitMQ, tapi belum ada span server untuk request masuk.
+- Belum ada modul bisnis. `api` dan `messageHandlers()` kosong secara sengaja, dan selama `messageHandlers()` kosong consumer RabbitMQ tidak pernah dibuat.
 - Postgres wajib; dial-nya di boot dan kegagalannya menghentikan startup. Redis, MinIO, RabbitMQ opsional lewat `*_ENABLED` — tapi kalau dinyalakan, gagal dial juga menghentikan startup (kecuali RabbitMQ setelah start pertama, yang di-redial supervisor).
-- Tracing tidak bisa dimatikan lewat config. Exporter always dipasang; kalau collector tidak ada, kegagalannya terlihat di `tracing_spans_exported_total{result="error"}`.
-- Tidak ada Ingress, HPA, atau NetworkPolicy di `deploy/`. `PodDisruptionBudget` ada, `Service` masih NodePort.
-- Tidak ada retry di sisi consumer: handler gagal langsung ke DLQ.
+- Tracing tidak bisa dimatikan lewat config. Exporter selalu dipasang; kalau collector tidak ada, kegagalannya terlihat di `tracing_spans_exported_total{result="error"}` — kecuali span yang di-drop saat queue batch processor penuh, yang tidak terhitung di mana pun.
+- Tidak ada retry di sisi consumer: handler yang gagal langsung nack ke DLQ tanpa requeue.
 - Rate limit fail open. Kalau kebijakanmu menuntut fail closed, ubah cabang error di `internal/http/middleware/ratelimit.go`.
+- `deploy/` tidak punya HPA maupun NetworkPolicy. Yang ada: Deployment, Service (ClusterIP), Ingress, PodDisruptionBudget, PodMonitor, PrometheusRule.
+- Manifest hanya divalidasi skema lewat `make manifests`; tidak ada job CI yang benar-benar meng-apply-nya ke cluster, jadi kesalahan yang baru muncul saat apply tidak tertangkap.
+- Controller ingress-nginx untuk cluster lokal sudah diarsipkan upstream, dan dukungan resminya berhenti di Kubernetes 1.35 sementara `kind.yaml` memin node image 1.36.1 — lihat [Deploy](#deploy).
 - Swagger UI hanya hidup di `ENV=development`.
