@@ -671,18 +671,23 @@ Yang datang dari [Dockerfile](Dockerfile): `alpine:3.24` plus `ca-certificates`,
 
 ## Known limitations
 
-- Tidak ada scaffolding untuk service baru. Membuatnya berarti menyalin repo lalu mengganti nama dengan tangan: nama modul di `go.mod`, `SERVICE_NAME`, nama image dan seluruh objek di `deploy/`, `IMAGE` di `make/docker.mk`, `CLUSTER` di `make/k8s.mk`, `kind.yaml`, sampai exchange dan queue RabbitMQ. Di luar berkas Go dan README, nama `gin-boilerplate` tersebar di 14 berkas — tidak ada `make new-service` dan tidak ada yang memeriksa kalau satu di antaranya terlewat.
 - Pendaftaran modul manual. `internal/app/modules.go` disunting tangan untuk tiap `Registrar` dan tiap message handler; tidak ada registry otomatis, jadi modul yang lupa didaftarkan tetap lolos build — hanya route-nya yang tidak pernah ada.
 - Postgres wajib; dial-nya di boot dan kegagalannya menghentikan startup. Redis, MinIO, RabbitMQ opsional lewat `*_ENABLED` — tapi kalau dinyalakan, gagal dial juga menghentikan startup (kecuali RabbitMQ setelah start pertama, yang di-redial supervisor).
-- Tracing tidak bisa dimatikan lewat config. Exporter selalu dipasang; kalau collector tidak ada, kegagalannya terlihat di `tracing_spans_exported_total{result="error"}` — kecuali span yang di-drop saat queue batch processor penuh, yang tidak terhitung di mana pun.
-- Tidak ada retry di sisi consumer: handler yang gagal langsung nack ke DLQ tanpa requeue.
+- Tracing selalu terpasang; yang bisa diatur hanya samplingnya. `TRACING_SAMPLE_RATIO=0` menghentikan trace yang dimulai di sini, tapi trace dari pemanggil yang sudah sampled tetap direkam dan diekspor. `TRACING_ENDPOINT` tetap wajib diisi walau ratio 0 — lihat [TODO](#todo).
+- Kegagalan ekspor terlihat di `tracing_spans_exported_total{result="error"}`, kecuali span yang di-drop saat queue batch processor penuh — yang tidak terhitung di mana pun.
 - Rate limit fail open. Kalau kebijakanmu menuntut fail closed, ubah cabang error di `internal/http/middleware/ratelimit.go`.
-- `deploy/` tidak punya HPA maupun NetworkPolicy. Yang ada: Deployment, Service (ClusterIP), Ingress, PodDisruptionBudget, PodMonitor, PrometheusRule.
-- Manifest hanya divalidasi skema lewat `make manifests`; tidak ada job CI yang benar-benar meng-apply-nya ke cluster, jadi kesalahan yang baru muncul saat apply tidak tertangkap.
-- Controller ingress-nginx untuk cluster lokal sudah diarsipkan upstream, dan dukungan resminya berhenti di Kubernetes 1.35 sementara `kind.yaml` memin node image 1.36.1 — lihat [Deploy](#deploy).
+- Controller ingress-nginx yang dipasang `make cluster-up` sudah pensiun: rilis terakhirnya `controller-v1.15.1`, dan setelah Maret 2026 tidak ada rilis, bugfix, maupun patch keamanan. Dukungan resminya berhenti di Kubernetes 1.35 sementara `kind.yaml` memin node image 1.36.1. Deployment yang ada tetap jalan dan image-nya tetap tersedia; penggantinya di [TODO](#todo).
+- Consumer nack tanpa requeue: handler yang gagal langsung ke DLQ, tanpa jeda dan tanpa percobaan ulang. Retry berjenjang ada di [TODO](#todo).
 - Swagger UI hanya hidup di `ENV=development`.
 
+---
+
 ## TODO
-- Scaffolding
-- Manifest on CI
-- HPA/NetworkPolicy
+
+- *Scaffolding*: generate a new service from this boilerplate.
+- Optional tracing endpoint: drop the `TRACING_ENDPOINT` requirement when `TRACING_SAMPLE_RATIO` is 0.
+- Staged consumer retry: *redeliver* a failed message with *backoff*, *dead-lettering* it only after the attempts run out.
+- Autoscaling with HorizontalPodAutoscaler: *horizontal scaling* of the Deployment's replicas from observed metrics.
+- Network isolation with NetworkPolicy: *ingress* and *egress* rules that isolate this pod from unselected traffic.
+- Manifest apply in CI: prove a cluster accepts the manifests and the rollout succeeds.
+- Gateway API migration: replace the retired ingress-nginx with a maintained implementation.
