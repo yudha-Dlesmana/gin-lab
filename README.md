@@ -641,14 +641,15 @@ Manifest divalidasi `make manifests` (kubeconform, strict, skema Kubernetes 1.36
 
 ## Rilis image
 
-Workflow `image.yml` berjalan pada tag `v*`, dan juga di setiap PR (build + smoke test saja, tanpa push):
+Workflow `image.yml` berjalan pada tag `v*`, di setiap PR (build + smoke test saja, tanpa push), dan bisa dipicu manual lewat `workflow_dispatch`:
 
-1. build `linux/amd64`, jalankan sebentar, dan pastikan binary melaporkan versi yang sama dengan tag — versi disuntik lewat `-ldflags -X main.version`, jadi tag yang tidak nyambung akan tertangkap di sini
-2. hanya pada tag: build `linux/amd64,linux/arm64` dan push ke `ghcr.io/<repo>`
+1. hanya pada tag: baris `Latest release:` di README dicocokkan dengan tag yang dipush, dan rilis berhenti kalau keduanya berbeda — tag prerelease (`v*-*`) dilewati. Baris itu bagian dari pipeline, bukan catatan
+2. build `linux/amd64`, jalankan sebentar, dan pastikan binary melaporkan versi yang sama dengan tag — versi disuntik lewat `-ldflags -X main.version`, jadi tag yang tidak nyambung akan tertangkap di sini
+3. hanya pada tag: build `linux/amd64,linux/arm64` dan push ke `ghcr.io/<repo>`
 
 Tag yang dihasilkan: `{{version}}`, `{{major}}.{{minor}}`, `pr-<n>`, dan `sha-...`.
 
-Image final: `alpine:3.24`, user non-root `10001`, root filesystem read-only, semua capability di-drop, hanya `/tmp` yang writable.
+Yang datang dari [Dockerfile](Dockerfile): `alpine:3.24` plus `ca-certificates`, user non-root `10001`, binary statis (`CGO_ENABLED=0`, `-trimpath`, `-s -w`), port 4041 dan 4040 di-`EXPOSE`. Root filesystem read-only, capability di-drop semua, dan `/tmp` sebagai satu-satunya yang writable bukan properti image — ketiganya dipasang `securityContext` dan volume `emptyDir` di `deploy/deployment.yaml`, jadi `docker run` biasa tidak menerapkannya.
 
 ---
 
@@ -659,11 +660,13 @@ Image final: `alpine:3.24`, user non-root `10001`, root filesystem read-only, se
 | `ci.yml` (job `ci`) | push ke main, PR | `make check`, `make test-race`, golangci-lint-action, `make docs-check`, `make manifests`, docker build (tanpa push) |
 | `ci.yml` (job `integration`) | push ke main, PR | `make test-integration` — testcontainers Postgres/Redis/MinIO/RabbitMQ asli |
 | `image.yml` | tag `v*`, PR, manual | build multi-arch + smoke test versi + push GHCR (hanya pada tag) |
-| `security.yml` | Senin 02:00, PR, manual | `govulncheck ./...` |
+| `security.yml` | Senin 02:00 UTC, PR, manual | `govulncheck ./...`, dipin ke `govulncheck@v1.6.0` |
 
-`make ci` menjalankan urutan yang sama di lokal, kecuali lint yang di CI dijalankan `golangci-lint-action` alih-alih `make lint`.
+`make ci` menjalankan `check` → `test-race` → `lint` → `manifests` → `docs-check`. CI menjalankan pemeriksaan yang sama dengan tiga beda: lint lewat `golangci-lint-action` alih-alih `make lint`, `docs-check` dan `manifests` bertukar urutan, dan setelah itu CI masih membangun image (tanpa push) — langkah yang tidak ada di `make ci`.
 
-`docs-check` gagal kalau `docs/` tidak identik dengan hasil regenerasi — spec OpenAPI always berasal dari anotasi, tidak pernah disunting tangan.
+`docs-check` menjalankan ulang `swag init` lalu `git diff --exit-code docs/`, jadi gagal kalau `docs/` tidak identik dengan hasil regenerasi — spec OpenAPI selalu berasal dari anotasi, tidak pernah disunting tangan.
+
+`dependabot.yml` menaikkan tiga ekosistem tiap minggu: `gomod`, `github-actions`, dan `docker` (base image di `Dockerfile`). Sisanya manual, karena bukan manifest yang bisa dibaca Dependabot: versi tool yang ditulis di dalam `run:` (`swag`, `kubeconform`, `govulncheck`), input `version:` milik `golangci-lint-action`, node image di `kind.yaml`, `INGRESS_NGINX_VERSION` di `make/k8s.mk`, dan daftar `go install` di [Prerequisites](#prerequisites).
 
 ---
 

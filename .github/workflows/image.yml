@@ -69,7 +69,6 @@ jobs:
           out=$(docker run --rm \
             -e ENV=production \
             -e POSTGRES_USER=x -e POSTGRES_PASSWORD=x \
-            -e MINIO_ACCESS_KEY=x -e MINIO_SECRET_KEY=x \
             image-smoke:latest 2>&1 || true)
           echo "$out"
           echo "$out" | grep -qF "\"version\":\"$WANT\""
