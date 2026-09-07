@@ -525,7 +525,9 @@ Karena validasi budget outbound di config, kombinasi retry × timeout tidak akan
 2. consumer RabbitMQ dihentikan dan menunggu handler in-flight
 3. tunggu `SHUTDOWN_DRAIN_DELAY` — jeda supaya load balancer sempat mencabut pod dari rotasi sebelum listener ditutup
 4. `Shutdown` server publik lalu server admin
-5. semua closer dijalankan **terbalik** dari urutan pendaftaran (tracing → postgres → redis → rabbit → auth → publisher), jadi eksekusinya: publisher, auth, rabbit, redis, postgres, dan flush tracing paling akhir — supaya span dari langkah-langkah shutdown sebelumnya masih terkirim
+5. semua closer dijalankan **terbalik** dari urutan pendaftaran, jadi eksekusinya: listener admin, listener publik, publisher, auth, rabbit, redis, postgres, dan flush tracing paling akhir — supaya span dari langkah-langkah shutdown sebelumnya masih terkirim
+
+Flush tracing adalah pengecualian dari budget di atas: closernya membuat context baru dengan `SHUTDOWN_TIMEOUT` penuh, supaya span terakhir tidak hilang cuma karena sisa waktu shutdown sudah habis. Worst case teoretis jadi mendekati dua kali `SHUTDOWN_TIMEOUT`.
 
 MinIO tidak punya closer: kliennya stateless, tidak ada pool yang perlu ditutup.
 
