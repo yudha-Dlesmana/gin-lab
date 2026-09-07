@@ -119,6 +119,9 @@ image-run         # run the image on the shared infra network
 image-shell       # open a shell inside the image
 image-stop        # stop the container with SIGTERM and let it drain
 manifests         # validate deploy/ against the Kubernetes schemas
+cluster-up        # create the local kind cluster and install ingress-nginx
+ingress-install   # install ingress-nginx into the local cluster and wait for it
+cluster-down      # delete the local kind cluster
 ```
 
 The Makefile assembles `DB_URL` from `.env` — override it only to reach a different database.
@@ -558,7 +561,7 @@ make migrate-create name=create_users_table
 
 ## Deploy
 
-Manifest di `deploy/`: `deployment.yaml`, `service.yaml`, `configmap.yaml.example`, `secret.yaml.example`, `pdb.yaml`, `podmonitor.yaml`, `prometheusrule.yaml`.
+Manifest di `deploy/`: `deployment.yaml`, `service.yaml`, `ingress.yaml`, `configmap.yaml.example`, `secret.yaml.example`, `pdb.yaml`, `podmonitor.yaml`, `prometheusrule.yaml`.
 
 `configmap.yaml` dan `secret.yaml` **tidak** dilacak git. Salin dari file `.example`:
 
@@ -570,13 +573,25 @@ cp deploy/secret.yaml.example deploy/secret.yaml
 
 Nilai kosong di ConfigMap tidak sama dengan "tidak diset" — viper akan membacanya sebagai string kosong dan validasi gagal. Isi atau hapus barisnya.
 
-`Service` bertipe NodePort (`30040` → port `http`), jadi manifest ini jalan langsung di kind tanpa Ingress. `kind.yaml` memetakan `30040` di node ke `4041` di host.
+`Service` bertipe ClusterIP di port `4041`; yang menghadap keluar adalah `ingress.yaml` (`ingressClassName: nginx`, tanpa `host`, jadi cocok untuk host apa pun). Ingress itu juga yang memegang rate limit per-IP lewat anotasi nginx — `limit-rps: 50`, `limit-burst-multiplier: 3`, `limit-connections: 20` — pasangan dari limiter per-subject di aplikasi ([Rate limit](#rate-limit)).
+
+`kind.yaml` memetakan port `80` dan `443` node ke `4041` dan `4443` di host, dan memberi node label `ingress-ready=true` yang dicari controller ingress-nginx. Node image-nya dipin ke `kindest/node:v1.36.1` beserta digest, dan nama clusternya `gin-boilerplate` — sama dengan `CLUSTER` di `make/k8s.mk`, jadi context yang dipakai selalu `kind-gin-boilerplate`.
 
 Cluster lokal — `kind` dipasang lewat `go install`, `kubectl` ikut Docker Desktop:
 
 ```sh
 go install sigs.k8s.io/kind@v0.32.0
-kind create cluster --config kind.yaml
+make cluster-up     # buat cluster, pasang ingress-nginx, tunggu sampai siap
+make cluster-down   # hapus lagi
+```
+
+Controller ingress-nginx tidak ikut kind, jadi `cluster-up` memasangnya sendiri lewat `ingress-install` — versinya dipin di `make/k8s.mk` (`INGRESS_NGINX_VERSION`).
+
+Versi itu final: proyek ingress-nginx sudah diarsipkan, `controller-v1.15.1` rilis terakhirnya, jadi tidak ada tag baru yang perlu dikejar. Konsekuensinya, dukungan resminya berhenti di Kubernetes 1.35 sementara cluster ini berjalan di 1.36.1 — kombinasi itu di luar matriks yang dites upstream, dan tidak akan pernah masuk. Kalau controller-nya bermasalah, buat cluster dengan node image yang masih didukung:
+
+```sh
+kind create cluster --name gin-boilerplate --config kind.yaml --image kindest/node:v1.35.5
+make ingress-install
 ```
 
 
@@ -614,8 +629,6 @@ kubectl rollout undo deploy/gin-boilerplate
 Migrasi tidak ikut di-rollback. Tulis migrasi yang kompatibel mundur (tambah kolom nullable dulu, hapus di rilis berikutnya) kalau rollback harus aman.
 
 Manifest divalidasi `make manifests` (kubeconform, strict, skema Kubernetes 1.36.1 + katalog CRD untuk PodMonitor/PrometheusRule) dan ikut dijalankan di CI. Berkas `*.yaml.example` disuapkan lewat stdin karena kubeconform memilih file berdasarkan ekstensi — tanpa itu, salah skema di template baru terasa setelah `kubectl apply`.
-
-Cluster lokal: `kind create cluster --config kind.yaml`.
 
 ---
 
