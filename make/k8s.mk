@@ -7,8 +7,7 @@ INGRESS_NGINX_VERSION := controller-v1.15.1
 INGRESS_NGINX_MANIFEST := https://raw.githubusercontent.com/kubernetes/ingress-nginx/$(INGRESS_NGINX_VERSION)/deploy/static/provider/kind/deploy.yaml
 
 KUBECONFORM = kubeconform \
-			-strict \
-			-summary \
+			-strict -summary \
 			-kubernetes-version $(KUBERNETES_VERSION) \
 			-cache $(KUBECONFORM_CACHE) \
 			-schema-location default \
