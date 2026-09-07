@@ -41,7 +41,7 @@ Boilerplate for a RESTful service in Go. This repository provides infrastructure
 | `internal/logging` | log setup: picks level and format, installs the global logger, adds request id and trace ids from the context |
 | `migrations` | schema history: golang-migrate SQL files, embedded into the binary |
 | `docs` | generated OpenAPI: rebuilt from the swag annotations, never edited by hand |
-| `deploy` | Kubernetes manifests: Deployment, Service, PDB, PodMonitor, PrometheusRule; ConfigMap and Secret kept as untracked examples |
+| `deploy` | Kubernetes manifests: Deployment, Service, Ingress, PDB, PodMonitor, PrometheusRule; ConfigMap and Secret kept as untracked examples |
 | `make` | Makefile targets: split by topic — go, db, docker, k8s, dev, ci |
 
 Every package has a `test/` subfolder — see [Test layout](#test-layout).
@@ -393,7 +393,7 @@ Values checked against a range:
 | `HTTP_MAX_HEADER_BYTES` | ≥ 4096 |
 | `HTTP_MAX_BODY_BYTES` | ≥ 1024 |
 | `OUTBOUND_BREAKER_FAILURES`, `RATELIMIT_RPS`, `RATELIMIT_BURST`, `POSTGRES_MAX_OPEN_CONNECTIONS`, `REDIS_POOL_SIZE` | ≥ 1 |
-| `PPROF_BLOCK_PROFILE_RATE`, `PPROF_MUTEX_PROFILE_FRACTION` | ≥ 0 |
+| `PPROF_BLOCK_PROFILE_RATE`, `PPROF_MUTEX_PROFILE_FRACTION`, `POSTGRES_MAX_IDLE_CONNECTIONS` | ≥ 0 |
 
 Durations are checked against a lower bound:
 
