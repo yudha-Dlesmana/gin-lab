@@ -479,13 +479,13 @@ Index-nya `/debug/pprof/` dengan trailing slash; tanpa slash Gin cuma membalas r
 
 Aktif kalau `RABBITMQ_ENABLED=true`.
 
-**Koneksi.** `messaging.Conn` punya supervisor sendiri yang hidup lebih lama dari context boot: kalau koneksi putus, ia redial dengan backoff "RABBITMQ "`RECONNECT_BASE_DELAY` → `RECONNECT_MAX_DELAY` dan mendeklarasikan ulang topologi. Kegagalan broker tidak mematikan proses; `/health/ready` yang akan melaporkannya.
+**Koneksi.** `messaging.Conn` punya supervisor sendiri yang hidup lebih lama dari context boot: kalau koneksi putus, ia redial dengan backoff `RABBITMQ_RECONNECT_BASE_DELAY` → `RABBITMQ_RECONNECT_MAX_DELAY` — ber-jitter setengah sampai penuh, supaya pod tidak redial serempak — lalu mendeklarasikan ulang topologi; tiap percobaan dial dibatasi 15 detik. Setelah start pertama, kegagalan broker tidak mematikan proses; `/health/ready` yang melaporkannya. Dial pertama beda: kalau gagal, boot berhenti di situ.
 
-**Topologi** dideklarasikan saat connect: exchange utama, queue utama, plus dead letter `<exchange>.dlq` / `<queue>.dlq`.
+**Topologi** dideklarasikan saat connect: exchange utama bertipe topic dengan queue utama di-bind `#`, plus dead letter `<exchange>.dlq` / `<queue>.dlq` bertipe fanout. Bind `#` berarti broker mengirim semua routing key ke satu queue — penyaringan terjadi di map handler, bukan di broker, dan dari situlah jalur `unhandled` berasal.
 
 **Publish** memakai publisher confirm dan mendengarkan `Return` — pesan yang tidak routable dihitung sebagai kegagalan (`unroutable`), bukan sukses diam-diam. Timeout per publish: `RABBITMQ_PUBLISH_TIMEOUT`.
 
-**Consume** memakai prefetch `RABBITMQ_PREFETCH`. Setiap pesan dijalankan dengan timeout handler 30 detik dan span consumer yang menyambung ke trace milik publisher.
+**Consume** baru hidup setelah ada handler terdaftar: consumer hanya dibuat kalau `messageHandlers()` di `internal/app/modules.go` tidak kosong — selama map itu kosong publisher tetap jalan, tapi tidak ada yang menyimak queue. Cara mendaftarkannya ada di [Adding a module](#adding-a-module). Consumer memakai prefetch `RABBITMQ_PREFETCH`; setiap pesan dijalankan dengan timeout handler 30 detik — konstanta di `internal/messaging`, bukan env — dan span consumer yang menyambung ke trace milik publisher.
 
 Dua jalan menuju DLQ, keduanya nack tanpa requeue: handler mengembalikan error (`rejected`), atau routing key tidak punya handler terdaftar (`unhandled`). Tidak ada retry loop tak berujung, dan pesan asing tidak menumpuk diam-diam di queue.
 
@@ -493,23 +493,27 @@ Saat shutdown, consumer dihentikan lebih dulu (sebelum drain delay) supaya pesan
 
 ---
 
-## Klien HTTP keluar
+## Outbound client
 
 `httpclient.New(cfg.Outbound, baseURL)` merakit `http.Client` dengan rantai transport, dari luar ke dalam:
 
 ```
-retry (OUTBOUND_RETRY_BASE_DELAY)
+retry (OUTBOUND_MAX_ATTEMPTS; OUTBOUND_TIMEOUT per percobaan, backoff OUTBOUND_RETRY_BASE_DELAY)
   └─ circuit breaker (OUTBOUND_BREAKER_FAILURES, reset OUTBOUND_BREAKER_RESET)
        └─ propagasi X-Request-Id
             └─ otelhttp
 ```
 
-- Redirect dimatikan (`ErrUseLastResponse`) — respons redirect dikembalikan apa adanya.
+- Redirect tidak diikuti (`ErrUseLastResponse`), dan semua status ≥ 300 diperlakukan sebagai error — 3xx keluar sebagai `INTERNAL`, sementara status dan header `Location`-nya tetap terbaca lewat `Result`.
 - Body respons dibatasi 4 MiB; body error yang dibaca untuk pesan dibatasi 4 KiB.
-- Status 408/429/5xx dianggap transient (boleh retry) dan dipetakan ke `UNAVAILABLE`; 4xx lain jadi `INTERNAL` dengan `ResponseError` sebagai cause.
+- Retry hanya untuk metode idempotent — GET, HEAD, PUT, DELETE, OPTIONS; POST tidak pernah diulang. Status yang memicu retry: 408, 429, 500, 502, 503, 504.
+- Pemetaan ke kode error lebih luas dari itu: 408, 429, dan semua status ≥ 500 jadi `UNAVAILABLE`, sisanya `INTERNAL` — keduanya dengan `ResponseError` sebagai cause. Jadi 501 dipetakan `UNAVAILABLE` tapi tidak pernah di-retry.
+- Backoff eksponensial ber-jitter setengah sampai penuh; kalau respons membawa `Retry-After` (detik atau HTTP-date), nilainya yang dipakai, dibatasi 30 detik.
+- Breaker terbuka setelah `OUTBOUND_BREAKER_FAILURES` kegagalan beruntun; setelah `OUTBOUND_BREAKER_RESET` ia masuk half-open dan baru menutup kalau percobaan berikutnya berhasil. Status transient dihitung sebagai kegagalan breaker meski responsnya tetap diteruskan ke pemanggil, dan selama breaker terbuka retry tidak dilakukan.
+- `X-Request-Id` diteruskan hanya kalau ada di context request — panggilan dari luar siklus request berangkat tanpa header itu.
 - Deadline context dipetakan ke `DEADLINE_EXCEEDED`, pembatalan ke `CANCELED`.
 
-Karena validasi budget outbound di config, kombinasi retry × timeout tidak akan pernah melewati `HTTP_HANDLER_TIMEOUT`.
+Karena validasi budget outbound di config, kombinasi retry × timeout tidak akan pernah melewati `HTTP_HANDLER_TIMEOUT`. Di runtime ada penjaga kedua: percobaan berikutnya dilewati kalau sisa deadline request tidak cukup untuk satu timeout penuh plus jedanya.
 
 ---
 
