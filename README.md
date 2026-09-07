@@ -83,7 +83,7 @@ make migrate-up
 make dev          # air, hot reload; or: go run ./cmd/server
 ```
 
-.env.example enables every optional feature. Turning one off means clearing its whole group — a leftover value fails the boot.
+.env.example enables every optional feature. Turning one off means clearing its whole group — delete those lines or leave them empty; a leftover value fails the boot. Do not blank a key that leans on a default, though: a value read from .env outranks the default, so `LOG_LEVEL=` fails validation where a missing line would have passed.
 
 With `ENV=development`, `http://localhost:4041/` redirects to the Swagger UI.
 
@@ -373,7 +373,9 @@ Cross-field validation rules:
 
 The rate-limit and outbound-budget rules compare fields across structs, which a tag cannot reach. They live in `configInvariants` and name the offending env var.
 
-Optional features are validated with custom tags, `requiredifon` and `excludedunlesson`, which name the flag by its env var. Every `AUTH_*`, `RATELIMIT_*`, `REDIS_*`, `RABBITMQ_*`, and `MINIO_*` field must stay unset while its own `*_ENABLED` is `false`. Every field except `REDIS_PASSWORD` and `REDIS_DB` becomes mandatory once the flag is `true`.
+Optional features are validated with custom tags, `requiredifon` and `excludedunlesson`, which name the flag by its env var. Every `AUTH_*`, `RATELIMIT_*`, `REDIS_*`, `RABBITMQ_*`, and `MINIO_*` field must stay unset while its own `*_ENABLED` is `false`. Every field except `REDIS_PASSWORD` and `REDIS_DB` becomes mandatory once the flag is `true`. "Unset" here means the zero value, so an empty line satisfies the rule as well as a missing one.
+
+Empty and missing part ways once a default is involved. An empty environment variable counts as unset — viper keeps `AllowEmptyEnv` off, so the default still applies — while an empty line in `.env` comes from the config file and outranks the default. The same blank means two different things depending on where it sits.
 
 Values checked against a fixed set:
 
@@ -571,7 +573,7 @@ cp deploy/secret.yaml.example deploy/secret.yaml
 # isi placeholder <...>: host DB, JWKS, CIDR ingress, kredensial
 ```
 
-Nilai kosong di ConfigMap tidak sama dengan "tidak diset" — viper akan membacanya sebagai string kosong dan validasi gagal. Isi atau hapus barisnya.
+Baris kosong di ConfigMap bukan "tidak diset": untuk key yang punya default, viper mengabaikan env var kosong dan default tetap dipakai; untuk key wajib tanpa default (`POSTGRES_USER`, `POSTGRES_PASSWORD`, atau field grup yang flagnya `true`) hasilnya validasi gagal. Untuk fitur yang dimatikan, barisnya boleh dihapus atau dikosongkan — `excludedunlesson` menuntut nilainya kosong, dan keduanya memenuhi itu. Berbeda dengan `.env` lokal: di sana nilai kosong berasal dari file, dan file menang atas default.
 
 `Service` bertipe ClusterIP di port `4041`; yang menghadap keluar adalah `ingress.yaml` (`ingressClassName: nginx`, tanpa `host`, jadi cocok untuk host apa pun). Ingress itu juga yang memegang rate limit per-IP lewat anotasi nginx — `limit-rps: 50`, `limit-burst-multiplier: 3`, `limit-connections: 20` — pasangan dari limiter per-subject di aplikasi ([Rate limit](#rate-limit)).
 
