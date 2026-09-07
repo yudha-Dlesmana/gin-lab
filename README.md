@@ -404,8 +404,7 @@ Durations are checked against a lower bound:
 | 10ms | `OUTBOUND_RETRY_BASE_DELAY`, `REDIS_DIAL_TIMEOUT`, `REDIS_READ_TIMEOUT`, `REDIS_WRITE_TIMEOUT` |
 | 0s | `SHUTDOWN_DRAIN_DELAY` — the one that may be zero |
 
-`RABBITMQ_RECONNECT_MAX_DELAY` has no lower bound of its own; it only has to be at least
-`RABBITMQ_RECONNECT_BASE_DELAY`.
+`RABBITMQ_RECONNECT_MAX_DELAY` has no lower bound of its own; it only has to be at least `RABBITMQ_RECONNECT_BASE_DELAY`.
 
 Some values are checked for shape rather than size:
 
@@ -431,8 +430,7 @@ Secret fields use `config.Secret`: `String()`, `GoString()`, and `MarshalJSON()`
 
 The full variable list lives in [.env.example](.env.example). Groups: `HTTP_*`, `OUTBOUND_*`, `AUTH_*`, `RATELIMIT_*`, `STARTUP_*`, `SHUTDOWN_*`, `POSTGRES_*`, `REDIS_*`, `RABBITMQ_*`, `MINIO_*`, `TRACING_*`, `PPROF_*`, plus the standalone `SERVICE_NAME`, `ENV`, `LOG_LEVEL`, `PORT`, `ADMIN_PORT`, and `TRUSTED_PROXIES`.
 
-Postgres and tracing are required: the database is always dialed and the exporter always
-installed, so `POSTGRES_*` and `TRACING_*` are validated on every boot.
+Postgres and tracing are required: the database is always dialed and the exporter always installed, so `POSTGRES_*` and `TRACING_*` are validated on every boot.
 
 Optional features default to off in code: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` sets their flags to `true` with each group filled in.
 
@@ -440,13 +438,13 @@ Optional features default to off in code: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `
 
 ## Observability
 
-**Log.** slog, JSON di production dan teks di development. Setiap record otomatis membawa `service`, `version`, dan — kalau ada di context — `request_id`, `trace_id`, `span_id`.
+**Log.** slog, JSON di production dan teks di development. Setiap record otomatis membawa `service` dan `version`; `request_id`, `trace_id`, dan `span_id` menyusul kalau ada di context. Korelasi itu dipasang oleh handler-nya, bukan oleh logger yang dioper — panggilan yang membawa context (`slog.InfoContext(ctx, ...)`) terkorelasi dari layer mana pun, sementara `slog.Info(...)` tanpa context kehilangan ketiga id itu tanpa error.
 
-Baris akses dari `Logger()` memakai level warn untuk 5xx dan info untuk sisanya. Baris `error` untuk 5xx hanya keluar sekali, dari `response.Error`, lengkap dengan cause. Jadi satu request gagal menghasilkan tepat satu baris error — bukan dua.
+Access line dari `Logger()` memakai message `request`, dengan field `method`, `path`, `status`, `latency`, dan `ip`; `sub` dan `query` ikut kalau terisi. Saat handler kena timeout, `status` yang dicatat dipaksa 504 — handler sudah ditinggal, jadi status yang sempat ditulis tidak mencerminkan apa yang diterima client. Levelnya warn untuk 5xx dan info untuk sisanya. Baris `error` untuk 5xx hanya keluar sekali, dari `response.Error`, lengkap dengan cause. Jadi satu request gagal menghasilkan tepat satu baris error — bukan dua.
 
-**Trace.** OTLP/HTTP ke `TRACING_ENDPOINT` (path `/v1/traces`), sampling `ParentBased(TraceIDRatioBased(TRACING_SAMPLE_RATIO))`. Instrumentasi terpasang di GORM (otelgorm), Redis (redisotel), HTTP keluar (otelhttp), dan RabbitMQ (header trace disuntik saat publish, diekstrak saat consume — jadi satu trace menyambung lintas broker). Untuk HTTP masuk lihat catatan otelgin di [Batas yang diketahui](#batas-yang-diketahui).
+**Trace.** OTLP/HTTP ke `TRACING_ENDPOINT` (path `/v1/traces`), sampling `ParentBased(TraceIDRatioBased(TRACING_SAMPLE_RATIO))`, propagasi W3C `traceparent` plus baggage. Instrumentasi terpasang di HTTP masuk (otelgin; `/swagger` dikecualikan), GORM (otelgorm), Redis (redisotel), HTTP keluar (otelhttp — termasuk client MinIO), dan RabbitMQ (header trace disuntik saat publish, diekstrak saat consume — jadi satu trace menyambung lintas broker).
 
-Exporter dibungkus penghitung: `tracing_spans_exported_total{result}` memisahkan span yang berhasil dikirim dari yang ditolak. Ini penting karena kegagalan ekspor OTLP sifatnya senyap — tanpa metrik ini, collector mati terlihat sama persis dengan aplikasi sehat.
+Exporter dibungkus penghitung: `tracing_spans_exported_total{result}` memisahkan span yang berhasil dikirim dari yang ditolak. Kegagalan ekspor juga muncul sebagai baris warn `otel`, tapi baris warn tidak bisa di-`rate()` dan tidak punya rasio ok:error — alert "collector mati" di `prometheusrule.yaml` bertumpu pada metrik ini, bukan pada log. Yang tidak tercakup: span yang di-drop saat queue batch processor penuh tidak pernah sampai ke exporter, jadi tidak ikut terhitung.
 
 **Metrik.** Registry sendiri (bukan `prometheus.DefaultRegisterer`), plus Go & process collector, diekspos di port admin:
 
@@ -461,17 +459,19 @@ Exporter dibungkus penghitung: `tracing_spans_exported_total{result}` memisahkan
 | `messaging_published_total` | `result`: published, nacked, unroutable, failed | hasil publish |
 | `messaging_consumed_total` | `result`: handled, unhandled, rejected | hasil consume |
 
-Label `path` memakai route template Gin, dan request yang tidak cocok route apa pun dicatat sebagai `unmatched` — jadi scan URL acak tidak meledakkan kardinalitas. Semua kombinasi label di atas di-pre-register dengan nilai 0, supaya `rate()` tidak buta di menit-menit awal.
+Label `path` memakai route template Gin, dan request yang tidak cocok route apa pun dicatat sebagai `unmatched` — jadi scan URL acak tidak meledakkan kardinalitas. Request yang kena timeout tercatat sebagai 504, sama seperti di access line. Metrik berlabel `result` dan `feature` di-pre-register dengan nilai 0 supaya `rate()` tidak buta di menit-menit awal; histogram HTTP tidak — kombinasi `method`/`path`/`status` baru lahir setelah request pertama yang cocok.
 
-`app_feature_enabled` menjawab pertanyaan yang sering muncul saat insiden: fitur ini benar-benar hidup di pod itu, atau config-nya salah? `deploy/prometheusrule.yaml` sudah memuat alert atas metrik-metrik ini — fitur mati (`AuthDisabled`, `RedisDisabled`, dst.), limiter fail open, limiter tidak menghitung padahal aktif, ekspor span gagal, publish unroutable, dan consume yang terus dead-letter.
+`app_feature_enabled` menjawab pertanyaan yang sering muncul saat insiden: fitur ini benar-benar hidup di pod itu, atau config-nya salah? `deploy/prometheusrule.yaml` sudah memuat alert atas metrik-metrik ini — fitur mati (`AuthDisabled`, `RateLimitDisabled`, `RedisDisabled`, `RabbitMQDisabled`, `MinioDisabled`), limiter fail open, limiter error, limiter tidak menghitung padahal aktif, ekspor span gagal, publish gagal, publish unroutable, dan consume yang terus dead-letter.
 
-**pprof.** Selalu ada di port admin. `PPROF_BLOCK_PROFILE_RATE` dan `PPROF_MUTEX_PROFILE_FRACTION` default 0 (mati) karena keduanya berbiaya runtime; nyalakan sementara saat investigasi.
+**pprof.** Selalu ada di port admin. `PPROF_BLOCK_PROFILE_RATE` dan `PPROF_MUTEX_PROFILE_FRACTION` default 0 (mati) karena keduanya berbiaya runtime. Keduanya dipasang sekali saat boot, jadi menyalakannya berarti mengubah env lalu restart pod — bukan tombol yang bisa ditekan saat proses hidup; kembalikan ke 0 setelah investigasi selesai.
 
-Catatan: `/debug/pprof/profile` dan `/debug/pprof/trace` berjalan default 30 detik, sementara `HTTP_WRITE_TIMEOUT` 20 detik. Minta durasi yang lebih pendek:
+Catatan: `/debug/pprof/profile` dan `/debug/pprof/trace` berjalan default 30 detik, sementara `HTTP_WRITE_TIMEOUT` 20 detik — server admin dibangun dari `HttpConfig` yang sama dengan server publik, tidak ada grup env tersendiri. Minta durasi yang lebih pendek:
 
 ```sh
 curl -o cpu.pprof 'localhost:4040/debug/pprof/profile?seconds=15'
 ```
+
+Index-nya `/debug/pprof/` dengan trailing slash; tanpa slash Gin cuma membalas redirect, dan `curl -o` akan menyimpan body redirect itu, bukan profilnya.
 
 ---
 
