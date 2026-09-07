@@ -594,13 +594,12 @@ make cluster-down   # hapus lagi
 
 Controller ingress-nginx tidak ikut kind, jadi `cluster-up` memasangnya sendiri lewat `ingress-install` — versinya dipin di `make/k8s.mk` (`INGRESS_NGINX_VERSION`).
 
-Versi itu final: proyek ingress-nginx sudah diarsipkan, `controller-v1.15.1` rilis terakhirnya, jadi tidak ada tag baru yang perlu dikejar. Konsekuensinya, dukungan resminya berhenti di Kubernetes 1.35 sementara cluster ini berjalan di 1.36.1 — kombinasi itu di luar matriks yang dites upstream, dan tidak akan pernah masuk. Kalau controller-nya bermasalah, buat cluster dengan node image yang masih didukung:
+Kombinasi `controller-v1.15.1` dengan node image 1.36.1 berada di luar matriks dukungan upstream — alasannya di [Known limitations](#known-limitations). Kalau controller bermasalah, buat cluster dengan node image yang masih didukung:
 
 ```sh
 kind create cluster --name gin-boilerplate --config kind.yaml --image kindest/node:v1.35.5
 make ingress-install
 ```
-
 
 Kredensial pull GHCR (image-nya privat kecuali kamu mengubahnya):
 
@@ -672,7 +671,8 @@ Yang datang dari [Dockerfile](Dockerfile): `alpine:3.24` plus `ca-certificates`,
 
 ## Known limitations
 
-- Belum ada modul bisnis. `api` dan `messageHandlers()` kosong secara sengaja, dan selama `messageHandlers()` kosong consumer RabbitMQ tidak pernah dibuat.
+- Tidak ada scaffolding untuk service baru. Membuatnya berarti menyalin repo lalu mengganti nama dengan tangan: nama modul di `go.mod`, `SERVICE_NAME`, nama image dan seluruh objek di `deploy/`, `IMAGE` di `make/docker.mk`, `CLUSTER` di `make/k8s.mk`, `kind.yaml`, sampai exchange dan queue RabbitMQ. Di luar berkas Go dan README, nama `gin-boilerplate` tersebar di 14 berkas — tidak ada `make new-service` dan tidak ada yang memeriksa kalau satu di antaranya terlewat.
+- Pendaftaran modul manual. `internal/app/modules.go` disunting tangan untuk tiap `Registrar` dan tiap message handler; tidak ada registry otomatis, jadi modul yang lupa didaftarkan tetap lolos build — hanya route-nya yang tidak pernah ada.
 - Postgres wajib; dial-nya di boot dan kegagalannya menghentikan startup. Redis, MinIO, RabbitMQ opsional lewat `*_ENABLED` — tapi kalau dinyalakan, gagal dial juga menghentikan startup (kecuali RabbitMQ setelah start pertama, yang di-redial supervisor).
 - Tracing tidak bisa dimatikan lewat config. Exporter selalu dipasang; kalau collector tidak ada, kegagalannya terlihat di `tracing_spans_exported_total{result="error"}` — kecuali span yang di-drop saat queue batch processor penuh, yang tidak terhitung di mana pun.
 - Tidak ada retry di sisi consumer: handler yang gagal langsung nack ke DLQ tanpa requeue.
@@ -681,3 +681,8 @@ Yang datang dari [Dockerfile](Dockerfile): `alpine:3.24` plus `ca-certificates`,
 - Manifest hanya divalidasi skema lewat `make manifests`; tidak ada job CI yang benar-benar meng-apply-nya ke cluster, jadi kesalahan yang baru muncul saat apply tidak tertangkap.
 - Controller ingress-nginx untuk cluster lokal sudah diarsipkan upstream, dan dukungan resminya berhenti di Kubernetes 1.35 sementara `kind.yaml` memin node image 1.36.1 — lihat [Deploy](#deploy).
 - Swagger UI hanya hidup di `ENV=development`.
+
+## TODO
+- Scaffolding
+- Manifest on CI
+- HPA/NetworkPolicy
