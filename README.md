@@ -485,147 +485,150 @@ The index lives at `/debug/pprof/` with the trailing slash; without it Gin answe
 
 ---
 
-## Messaging (opsional)
+## Messaging (optional)
 
-Aktif kalau `RABBITMQ_ENABLED=true`.
+Active when `RABBITMQ_ENABLED=true`.
 
-**Koneksi.** `messaging.Conn` punya supervisor sendiri yang hidup lebih lama dari context boot: kalau koneksi putus, ia redial dengan backoff `RABBITMQ_RECONNECT_BASE_DELAY` → `RABBITMQ_RECONNECT_MAX_DELAY` — ber-jitter setengah sampai penuh, supaya pod tidak redial serempak — lalu mendeklarasikan ulang topologi; tiap percobaan dial dibatasi 15 detik. Setelah start pertama, kegagalan broker tidak mematikan proses; `/health/ready` yang melaporkannya. Dial pertama beda: kalau gagal, boot berhenti di situ.
+**Connection.** `messaging.Conn` runs a supervisor of its own that outlives the boot context: when the connection drops it redials with a backoff from `RABBITMQ_RECONNECT_BASE_DELAY` to `RABBITMQ_RECONNECT_MAX_DELAY` — jittered between half and full so pods do not redial in lockstep — and declares the topology again; each dial attempt is capped at 15 seconds. After the first start a broker failure does not kill the process; `/health/ready` reports it instead. The first dial is different: if it fails, the boot stops there.
 
-**Topologi** dideklarasikan saat connect: exchange utama bertipe topic dengan queue utama di-bind `#`, plus dead letter `<exchange>.dlq` / `<queue>.dlq` bertipe fanout. Bind `#` berarti broker mengirim semua routing key ke satu queue — penyaringan terjadi di map handler, bukan di broker, dan dari situlah jalur `unhandled` berasal.
+**Topology** is declared on connect: a topic exchange with the main queue bound to `#`, plus the dead letter pair `<exchange>.dlq` / `<queue>.dlq` on a fanout exchange. Binding `#` means the broker delivers every routing key into that one queue — the filtering happens in the handler map, not in the broker, and that is where the `unhandled` path comes from.
 
-**Publish** memakai publisher confirm dan mendengarkan `Return` — pesan yang tidak routable dihitung sebagai kegagalan (`unroutable`), bukan sukses diam-diam. Timeout per publish: `RABBITMQ_PUBLISH_TIMEOUT`.
+**Publish** uses publisher confirms and listens for `Return` — a message that cannot be routed counts as a failure (`unroutable`), not a silent success. Timeout per publish: `RABBITMQ_PUBLISH_TIMEOUT`.
 
-**Consume** baru hidup setelah ada handler terdaftar: consumer hanya dibuat kalau `messageHandlers()` di `internal/app/modules.go` tidak kosong — selama map itu kosong publisher tetap jalan, tapi tidak ada yang menyimak queue. Cara mendaftarkannya ada di [Adding a module](#adding-a-module). Consumer memakai prefetch `RABBITMQ_PREFETCH`; setiap pesan dijalankan dengan timeout handler 30 detik — konstanta di `internal/messaging`, bukan env — dan span consumer yang menyambung ke trace milik publisher.
+**Consume** only comes alive once a handler is registered: the consumer is built only when `messageHandlers()` in `internal/app/modules.go` is not empty — while that map stays empty the publisher still runs, but nothing listens to the queue. Registering one is covered in [Adding a module](#adding-a-module). The consumer uses prefetch `RABBITMQ_PREFETCH`; every message runs under a 30 second handler timeout — a constant in `internal/messaging`, not an env var — and a consumer span that joins the publisher's trace.
 
-Dua jalan menuju DLQ, keduanya nack tanpa requeue: handler mengembalikan error (`rejected`), atau routing key tidak punya handler terdaftar (`unhandled`). Tidak ada retry loop tak berujung, dan pesan asing tidak menumpuk diam-diam di queue.
+Two paths lead to the DLQ, both nacked without requeue: the handler returns an error (`rejected`), or the routing key has no registered handler (`unhandled`). There is no endless retry loop, and stray messages do not pile up in the queue unnoticed.
 
-Saat shutdown, consumer dihentikan lebih dulu (sebelum drain delay) supaya pesan yang sedang diproses selesai sebelum koneksi ditutup.
+On shutdown the consumer is stopped first, before the drain delay, so messages already in flight finish before the connection closes.
 
 ---
 
 ## Outbound client
 
-`httpclient.New(cfg.Outbound, baseURL)` merakit `http.Client` dengan rantai transport, dari luar ke dalam:
+`httpclient.New(cfg.Outbound, baseURL)` assembles an `http.Client` from a chain of transports, outermost first:
 
 ```
-retry (OUTBOUND_MAX_ATTEMPTS; OUTBOUND_TIMEOUT per percobaan, backoff OUTBOUND_RETRY_BASE_DELAY)
+retry (OUTBOUND_MAX_ATTEMPTS; OUTBOUND_TIMEOUT per attempt, backoff OUTBOUND_RETRY_BASE_DELAY)
   └─ circuit breaker (OUTBOUND_BREAKER_FAILURES, reset OUTBOUND_BREAKER_RESET)
-       └─ propagasi X-Request-Id
+       └─ X-Request-Id propagation
             └─ otelhttp
 ```
 
-- Redirect tidak diikuti (`ErrUseLastResponse`), dan semua status ≥ 300 diperlakukan sebagai error — 3xx keluar sebagai `INTERNAL`, sementara status dan header `Location`-nya tetap terbaca lewat `Result`.
-- Body respons dibatasi 4 MiB; body error yang dibaca untuk pesan dibatasi 4 KiB.
-- Retry hanya untuk metode idempotent — GET, HEAD, PUT, DELETE, OPTIONS; POST tidak pernah diulang. Status yang memicu retry: 408, 429, 500, 502, 503, 504.
-- Pemetaan ke kode error lebih luas dari itu: 408, 429, dan semua status ≥ 500 jadi `UNAVAILABLE`, sisanya `INTERNAL` — keduanya dengan `ResponseError` sebagai cause. Jadi 501 dipetakan `UNAVAILABLE` tapi tidak pernah di-retry.
-- Backoff eksponensial ber-jitter setengah sampai penuh; kalau respons membawa `Retry-After` (detik atau HTTP-date), nilainya yang dipakai, dibatasi 30 detik.
-- Breaker terbuka setelah `OUTBOUND_BREAKER_FAILURES` kegagalan beruntun; setelah `OUTBOUND_BREAKER_RESET` ia masuk half-open dan baru menutup kalau percobaan berikutnya berhasil. Status transient dihitung sebagai kegagalan breaker meski responsnya tetap diteruskan ke pemanggil, dan selama breaker terbuka retry tidak dilakukan.
-- `X-Request-Id` diteruskan hanya kalau ada di context request — panggilan dari luar siklus request berangkat tanpa header itu.
-- Deadline context dipetakan ke `DEADLINE_EXCEEDED`, pembatalan ke `CANCELED`.
+- Redirects are not followed (`ErrUseLastResponse`), and every status ≥ 300 is treated as an error — a 3xx comes back as `INTERNAL`, while its status and `Location` header stay readable through `Result`.
+- The response body is capped at 4 MiB; the error body read for the message is capped at 4 KiB.
+- Retries are limited to idempotent methods — GET, HEAD, PUT, DELETE, OPTIONS; POST is never repeated. The statuses that trigger one: 408, 429, 500, 502, 503, 504.
+- The mapping to error codes is wider than that: 408, 429, and every status ≥ 500 become `UNAVAILABLE`, the rest `INTERNAL` — both with `ResponseError` as the cause. So 501 maps to `UNAVAILABLE` yet is never retried.
+- Exponential backoff, jittered between half and full; when the response carries `Retry-After` (seconds or an HTTP-date) that value wins, capped at 30 seconds.
+- The breaker opens after `OUTBOUND_BREAKER_FAILURES` consecutive failures; after `OUTBOUND_BREAKER_RESET` it moves to half-open and closes only when the next attempt succeeds. A transient status counts as a breaker failure even though the response is still handed back to the caller, and no retry runs while the breaker is open.
+- `X-Request-Id` is forwarded only when the request context carries one — a call made outside the request cycle leaves without it.
+- A context deadline maps to `DEADLINE_EXCEEDED`, a cancellation to `CANCELED`.
 
-Karena validasi budget outbound di config, kombinasi retry × timeout tidak akan pernah melewati `HTTP_HANDLER_TIMEOUT`. Di runtime ada penjaga kedua: percobaan berikutnya dilewati kalau sisa deadline request tidak cukup untuk satu timeout penuh plus jedanya.
+Because config validates the outbound budget, retries × timeout can never outrun `HTTP_HANDLER_TIMEOUT`. A second guard runs at runtime: the next attempt is skipped when the remaining deadline cannot hold one full timeout plus its delay.
 
 ---
 
 ## Lifecycle
 
 ### Startup
+
+```
 config.Load
   └─ logging.Setup
       └─ signal.NotifyContext           SIGINT, SIGTERM
-          └─ app.New                    dibatasi STARTUP_TIMEOUT
+          └─ app.New                    bounded by STARTUP_TIMEOUT
               ├─ gin.SetMode
               ├─ bind.Setup
               ├─ metrics.New
-              ├─ tracing.Setup          closer pertama → flush terakhir
+              ├─ tracing.Setup          registered first → flushed last
               ├─ connect                Postgres, Redis, RabbitMQ, MinIO
               ├─ buildModules           health, auth, ratelimit, publisher, consumer
               ├─ router.New / NewAdmin
               ├─ newServer ×2
-              └─ listen                 closer terakhir → ditutup pertama
-                  └─ app.Run            consumer.Start, serve admin + public
+              └─ listen                 registered last → closed first
+                  └─ app.Run            consumer.Start, then serve admin + public
+```
 
 ### Shutdown
 
-`SIGINT`/`SIGTERM` memulai urutan berikut, dibatasi `SHUTDOWN_TIMEOUT`:
+`SIGINT` or `SIGTERM` starts the following sequence, bounded by `SHUTDOWN_TIMEOUT`:
 
-1. `health.Drain()` — `/health/ready` langsung membalas `503 draining`
-2. consumer RabbitMQ dihentikan dan menunggu handler in-flight
-3. tunggu `SHUTDOWN_DRAIN_DELAY` — jeda supaya load balancer sempat mencabut pod dari rotasi sebelum listener ditutup
-4. `Shutdown` server publik lalu server admin
-5. semua closer dijalankan **terbalik** dari urutan pendaftaran, jadi eksekusinya: listener admin, listener publik, publisher, auth, rabbit, redis, postgres, dan flush tracing paling akhir — supaya span dari langkah-langkah shutdown sebelumnya masih terkirim
+1. `health.Drain()` — `/health/ready` starts answering `503 draining` at once
+2. the RabbitMQ consumer stops and waits for its in-flight handlers
+3. wait out `SHUTDOWN_DRAIN_DELAY`, the pause that lets the load balancer take the pod out of rotation before the listeners close
+4. `Shutdown` on the public server, then on the admin server
+5. every closer runs in **reverse** registration order: admin listener, public listener, publisher, auth, rabbit, redis, postgres, and the tracing flush last, so the spans from the earlier steps still leave the process
 
-Flush tracing adalah pengecualian dari budget di atas: closernya membuat context baru dengan `SHUTDOWN_TIMEOUT` penuh, supaya span terakhir tidak hilang cuma karena sisa waktu shutdown sudah habis. Worst case teoretis jadi mendekati dua kali `SHUTDOWN_TIMEOUT`.
+The tracing flush is the one exception to that budget: its closer opens a fresh context with the full `SHUTDOWN_TIMEOUT`, so the last spans are not lost merely because the shutdown clock has run out. The theoretical worst case approaches twice `SHUTDOWN_TIMEOUT`.
 
-MinIO tidak punya closer: kliennya stateless, tidak ada pool yang perlu ditutup.
+MinIO has no closer: the client is stateless, with no pool to release.
 
-Di Kubernetes, `terminationGracePeriodSeconds: 45` harus lebih besar dari `SHUTDOWN_TIMEOUT` (30s). Untuk container lokal, `make image-stop` memakai `docker stop -t 35`.
+In Kubernetes, `terminationGracePeriodSeconds: 45` has to exceed `SHUTDOWN_TIMEOUT` (30s). Locally, `make image-stop` uses `docker stop -t 35`.
 
 ---
 
 ## Migrations
 
-File SQL ada di `migrations/` dan di-embed ke binary lewat `go:embed`. Ada dua cara menjalankannya:
+The SQL files live in `migrations/` and are embedded into the binary with `go:embed`. There are two ways to run them:
 
 ```sh
-make migrate-up                 # CLI golang-migrate, untuk lokal
-./server migrate                # subcommand binary, dipakai init container
+make migrate-up                 # golang-migrate CLI, for local work
+./server migrate                # binary subcommand, used by the init container
 ```
 
-Keduanya menjalankan isi yang sama, tapi dari sumber berbeda: CLI membaca file di `migrations/`, binary membaca salinan yang sudah di-embed saat build. Jadi file `.sql` baru belum terlihat oleh `./server migrate` sampai binary di-build ulang, dan init container hanya menjalankan migrasi yang ada saat image itu dibuat. `./server migrate` memakai config yang sama dengan server, jadi init container di `deploy/deployment.yaml` cukup memakai `envFrom` yang identik — tidak ada DSN kedua yang bisa melenceng. DSN-nya di-rewrite ke skema `pgx5://` supaya golang-migrate memakai driver pgx yang sama dengan aplikasi.
+Both apply the same migrations, but they read them from different places: the CLI from the files in `migrations/`, the binary from the copy embedded at build time. A new `.sql` file is therefore invisible to `./server migrate` until the binary is rebuilt, and an init container only applies what existed when its image was built. `./server migrate` loads the same config as the server, so the init container in `deploy/deployment.yaml` reuses an identical `envFrom` — there is no second DSN to drift out of step. That DSN is rewritten to the `pgx5://` scheme so golang-migrate drives the database through the same pgx driver as the application.
 
-Buat migrasi baru:
+Create a new migration:
 
 ```sh
 make migrate-create name=create_users_table
 ```
 
-`migrations/000001_create_xxx_table.*` adalah placeholder; hapus saat modul pertama masuk.
+`migrations/000001_create_xxx_table.*` is a placeholder; delete it when the first module lands.
 
 ---
 
 ## Deploy
 
-Manifest di `deploy/`: `deployment.yaml`, `service.yaml`, `ingress.yaml`, `configmap.yaml.example`, `secret.yaml.example`, `pdb.yaml`, `podmonitor.yaml`, `prometheusrule.yaml`.
+The manifests in `deploy/`: `deployment.yaml`, `service.yaml`, `ingress.yaml`, `configmap.yaml.example`, `secret.yaml.example`, `pdb.yaml`, `podmonitor.yaml`, `prometheusrule.yaml`.
 
-`configmap.yaml` dan `secret.yaml` **tidak** dilacak git. Salin dari file `.example`:
+`configmap.yaml` and `secret.yaml` are **not** tracked in git. Copy them from the `.example` files:
 
 ```sh
 cp deploy/configmap.yaml.example deploy/configmap.yaml
 cp deploy/secret.yaml.example deploy/secret.yaml
-# isi placeholder <...>: host DB, JWKS, CIDR ingress, kredensial
+# fill the <...> placeholders: database host, JWKS, ingress CIDR, credentials
 ```
 
-Baris kosong di ConfigMap bukan "tidak diset": untuk key yang punya default, viper mengabaikan env var kosong dan default tetap dipakai; untuk key wajib tanpa default (`POSTGRES_USER`, `POSTGRES_PASSWORD`, atau field grup yang flagnya `true`) hasilnya validasi gagal. Untuk fitur yang dimatikan, barisnya boleh dihapus atau dikosongkan — `excludedunlesson` menuntut nilainya kosong, dan keduanya memenuhi itu. Berbeda dengan `.env` lokal: di sana nilai kosong berasal dari file, dan file menang atas default.
+An empty line in the ConfigMap is not the same as "not set". For a key that has a default, viper ignores the empty environment variable and the default still applies; for a required key without one — `POSTGRES_USER`, `POSTGRES_PASSWORD`, or a group field whose flag is `true` — validation fails. For a feature that is switched off, the line may be deleted or left empty: `excludedunlesson` only asks for a zero value, and both satisfy it. A local `.env` behaves differently, since an empty value there comes from the config file, and the file outranks the default.
 
-`Service` bertipe ClusterIP di port `4041`; yang menghadap keluar adalah `ingress.yaml` (`ingressClassName: nginx`, tanpa `host`, jadi cocok untuk host apa pun). Ingress itu juga yang memegang rate limit per-IP lewat anotasi nginx — `limit-rps: 50`, `limit-burst-multiplier: 3`, `limit-connections: 20` — pasangan dari limiter per-subject di aplikasi ([Rate limit](#rate-limit)).
+The `Service` is a ClusterIP on port `4041`; what faces the outside is `ingress.yaml` (`ingressClassName: nginx`, no `host`, so it matches any). That Ingress also holds the per-IP rate limit through nginx annotations — `limit-rps: 50`, `limit-burst-multiplier: 3`, `limit-connections: 20` — the counterpart to the per-subject limiter inside the application ([Rate limit](#rate-limit)).
 
-`kind.yaml` memetakan port `80` dan `443` node ke `4041` dan `4443` di host, dan memberi node label `ingress-ready=true` yang dicari controller ingress-nginx. Node image-nya dipin ke `kindest/node:v1.36.1` beserta digest, dan nama clusternya `gin-boilerplate` — sama dengan `CLUSTER` di `make/k8s.mk`, jadi context yang dipakai selalu `kind-gin-boilerplate`.
+`kind.yaml` maps the node's `80` and `443` to `4041` and `4443` on the host, and labels the node `ingress-ready=true`, which is what the ingress-nginx controller looks for. The node image is pinned to `kindest/node:v1.36.1` with its digest, and the cluster is named `gin-boilerplate` — the same value as `CLUSTER` in `make/k8s.mk`, so the context is always `kind-gin-boilerplate`.
 
-Cluster lokal — `kind` dipasang lewat `go install`, `kubectl` ikut Docker Desktop:
+A local cluster — `kind` comes from `go install`, `kubectl` ships with Docker Desktop:
 
 ```sh
 go install sigs.k8s.io/kind@v0.32.0
-make cluster-up     # buat cluster, pasang ingress-nginx, tunggu sampai siap
-make cluster-down   # hapus lagi
+make cluster-up     # create the cluster, install ingress-nginx, wait for it
+make cluster-down   # tear it down
 ```
 
-Controller ingress-nginx tidak ikut kind, jadi `cluster-up` memasangnya sendiri lewat `ingress-install` — versinya dipin di `make/k8s.mk` (`INGRESS_NGINX_VERSION`).
+kind does not ship the ingress-nginx controller, so `cluster-up` installs it through `ingress-install` — the version is pinned in `make/k8s.mk` as `INGRESS_NGINX_VERSION`.
 
-Kombinasi `controller-v1.15.1` dengan node image 1.36.1 berada di luar matriks dukungan upstream — alasannya di [Known limitations](#known-limitations). Kalau controller bermasalah, buat cluster dengan node image yang masih didukung:
+Pairing `controller-v1.15.1` with node image 1.36.1 falls outside the upstream support matrix — the reason is in [Known limitations](#known-limitations). If the controller misbehaves, create the cluster on a node image it still supports:
 
 ```sh
 kind create cluster --name gin-boilerplate --config kind.yaml --image kindest/node:v1.35.5
 make ingress-install
 ```
 
-Kredensial pull GHCR (image-nya privat kecuali kamu mengubahnya):
+Pull credentials for GHCR — the image is private unless you change that:
 
 ```sh
 kubectl create secret docker-registry ghcr \
   --docker-server=ghcr.io \
   --docker-username=<user> \
-  --docker-password=<token-dengan-read:packages>
+  --docker-password=<token-with-read:packages>
 ```
 
 Apply:
@@ -636,10 +639,10 @@ kubectl apply -f deploy/
 kubectl rollout status deploy/gin-boilerplate
 ```
 
-Verifikasi:
+Verify:
 
 ```sh
-kubectl logs deploy/gin-boilerplate -c migrate      # "schema migrated" atau "schema already up to date"
+kubectl logs deploy/gin-boilerplate -c migrate      # "schema migrated" or "schema already up to date"
 kubectl port-forward deploy/gin-boilerplate 4040:4040
 curl -s localhost:4040/health/ready | jq
 ```
@@ -650,40 +653,40 @@ Rollback:
 kubectl rollout undo deploy/gin-boilerplate
 ```
 
-Migrasi tidak ikut di-rollback. Tulis migrasi yang kompatibel mundur (tambah kolom nullable dulu, hapus di rilis berikutnya) kalau rollback harus aman.
+Migrations do not roll back with the Deployment. Write them backward compatible — add a nullable column first, drop it a release later — if a rollback has to stay safe.
 
-Manifest divalidasi `make manifests` (kubeconform, strict, skema Kubernetes 1.36.1 + katalog CRD untuk PodMonitor/PrometheusRule) dan ikut dijalankan di CI. Berkas `*.yaml.example` disuapkan lewat stdin karena kubeconform memilih file berdasarkan ekstensi — tanpa itu, salah skema di template baru terasa setelah `kubectl apply`.
+`make manifests` validates them — kubeconform in strict mode against the Kubernetes 1.36.1 schemas plus the CRD catalog for PodMonitor and PrometheusRule — and CI runs it too. The `*.yaml.example` files are piped in through stdin because kubeconform selects files by extension; without that, a schema mistake in a template would only surface at `kubectl apply`.
 
 ---
 
-## Rilis image
+## Image release
 
-Workflow `image.yml` berjalan pada tag `v*`, di setiap PR (build + smoke test saja, tanpa push), dan bisa dipicu manual lewat `workflow_dispatch`:
+The `image.yml` workflow runs on `v*` tags, on every pull request (build and smoke test only, no push), and on demand through `workflow_dispatch`:
 
-1. hanya pada tag: baris `Latest release:` di README dicocokkan dengan tag yang dipush, dan rilis berhenti kalau keduanya berbeda — tag prerelease (`v*-*`) dilewati. Baris itu bagian dari pipeline, bukan catatan
-2. build `linux/amd64`, jalankan sebentar, dan pastikan binary melaporkan versi yang sama dengan tag — versi disuntik lewat `-ldflags -X main.version`, jadi tag yang tidak nyambung akan tertangkap di sini
-3. hanya pada tag: build `linux/amd64,linux/arm64` dan push ke `ghcr.io/<repo>`
+1. tags only: the `Latest release:` line in this README is matched against the tag being pushed, and the release stops if they differ — prerelease tags (`v*-*`) are skipped. That line is part of the pipeline, not a note
+2. build `linux/amd64`, run it briefly, and confirm the binary reports the same version as the tag — the version is injected through `-ldflags -X main.version`, so a tag that does not line up is caught here
+3. tags only: build `linux/amd64,linux/arm64` and push to `ghcr.io/<repo>`
 
-Tag yang dihasilkan: `{{version}}`, `{{major}}.{{minor}}`, `pr-<n>`, dan `sha-...`.
+The tags it produces: `{{version}}`, `{{major}}.{{minor}}`, `pr-<n>`, and `sha-...`.
 
-Yang datang dari [Dockerfile](Dockerfile): `alpine:3.24` plus `ca-certificates`, user non-root `10001`, binary statis (`CGO_ENABLED=0`, `-trimpath`, `-s -w`), port 4041 dan 4040 di-`EXPOSE`. Root filesystem read-only, capability di-drop semua, dan `/tmp` sebagai satu-satunya yang writable bukan properti image — ketiganya dipasang `securityContext` dan volume `emptyDir` di `deploy/deployment.yaml`, jadi `docker run` biasa tidak menerapkannya.
+What the [Dockerfile](Dockerfile) provides: `alpine:3.24` with `ca-certificates`, the non-root user `10001`, a static binary (`CGO_ENABLED=0`, `-trimpath`, `-s -w`), and `EXPOSE` on 4041 and 4040. A read-only root filesystem, all capabilities dropped, and `/tmp` as the only writable path are not properties of the image — they come from the `securityContext` and the `emptyDir` volume in `deploy/deployment.yaml`, so a plain `docker run` does not apply them.
 
 ---
 
 ## CI
 
-| Workflow | Kapan | Isi |
+| Workflow | When | What it runs |
 | --- | --- | --- |
-| `ci.yml` (job `ci`) | push ke main, PR | `make check`, `make test-race`, golangci-lint-action, `make docs-check`, `make manifests`, docker build (tanpa push) |
-| `ci.yml` (job `integration`) | push ke main, PR | `make test-integration` — testcontainers Postgres/Redis/MinIO/RabbitMQ asli |
-| `image.yml` | tag `v*`, PR, manual | build multi-arch + smoke test versi + push GHCR (hanya pada tag) |
-| `security.yml` | Senin 02:00 UTC, PR, manual | `govulncheck ./...`, dipin ke `govulncheck@v1.6.0` |
+| `ci.yml` (job `ci`) | push to main, pull requests | `make check`, `make test-race`, golangci-lint-action, `make docs-check`, `make manifests`, docker build (no push) |
+| `ci.yml` (job `integration`) | push to main, pull requests | `make test-integration` — real Postgres, Redis, MinIO, and RabbitMQ through Testcontainers |
+| `image.yml` | `v*` tags, pull requests, manual | multi-arch build, version smoke test, push to GHCR (tags only) |
+| `security.yml` | Mondays 02:00 UTC, pull requests, manual | `govulncheck ./...`, pinned to `govulncheck@v1.6.0` |
 
-`make ci` menjalankan `check` → `test-race` → `lint` → `manifests` → `docs-check`. CI menjalankan pemeriksaan yang sama dengan tiga beda: lint lewat `golangci-lint-action` alih-alih `make lint`, `docs-check` dan `manifests` bertukar urutan, dan setelah itu CI masih membangun image (tanpa push) — langkah yang tidak ada di `make ci`.
+`make ci` runs `check` → `test-race` → `lint` → `manifests` → `docs-check`. CI runs the same checks with three differences: lint goes through `golangci-lint-action` instead of `make lint`, `docs-check` and `manifests` swap places, and CI then builds the image without pushing — a step `make ci` does not have.
 
-`docs-check` menjalankan ulang `swag init` lalu `git diff --exit-code docs/`, jadi gagal kalau `docs/` tidak identik dengan hasil regenerasi — spec OpenAPI selalu berasal dari anotasi, tidak pernah disunting tangan.
+`docs-check` regenerates with `swag init` and then runs `git diff --exit-code docs/`, so it fails whenever `docs/` differs from what the annotations produce — the OpenAPI document always comes from the annotations and is never hand-edited.
 
-`dependabot.yml` menaikkan tiga ekosistem tiap minggu: `gomod`, `github-actions`, dan `docker` (base image di `Dockerfile`). Sisanya manual, karena bukan manifest yang bisa dibaca Dependabot: versi tool yang ditulis di dalam `run:` (`swag`, `kubeconform`, `govulncheck`), input `version:` milik `golangci-lint-action`, node image di `kind.yaml`, `INGRESS_NGINX_VERSION` di `make/k8s.mk`, dan daftar `go install` di [Prerequisites](#prerequisites).
+`dependabot.yml` bumps three ecosystems weekly: `gomod`, `github-actions`, and `docker` (the base images in the `Dockerfile`). Everything else is manual, because it is not a manifest Dependabot can read: tool versions written inside a `run:` step (`swag`, `kubeconform`, `govulncheck`), the `version:` input of `golangci-lint-action`, the node image in `kind.yaml`, `INGRESS_NGINX_VERSION` in `make/k8s.mk`, and the `go install` list in [Prerequisites](#prerequisites).
 
 ---
 
