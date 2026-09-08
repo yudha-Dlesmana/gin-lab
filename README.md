@@ -687,23 +687,22 @@ Yang datang dari [Dockerfile](Dockerfile): `alpine:3.24` plus `ca-certificates`,
 
 ## Known limitations
 
-- Constructor injection wired without a container. In the composition root, `internal/app/modules.go`, modules are registered by hand as `router.Registrar` and `messaging.Handler` values — self-registration through `init()` comes too early: package initialization runs before `main`, so a registry would be built before anything is dialed. An unregistered module still compiles, but its routes never exist.
-
-- Postgres wajib; dial-nya di boot dan kegagalannya menghentikan startup. Redis, MinIO, RabbitMQ opsional lewat `*_ENABLED` — tapi kalau dinyalakan, gagal dial juga menghentikan startup (kecuali RabbitMQ setelah start pertama, yang di-redial supervisor).
-- Rate limit fail open. Kalau kebijakanmu menuntut fail closed, ubah cabang error di `internal/http/middleware/ratelimit.go`.
-- Swagger UI hanya hidup di `ENV=development`.
-
-- Tracing selalu terpasang; yang bisa diatur hanya samplingnya. `TRACING_SAMPLE_RATIO=0` menghentikan trace yang dimulai di sini, tapi trace dari pemanggil yang sudah sampled tetap direkam dan diekspor. `TRACING_ENDPOINT` tetap wajib diisi walau ratio 0 — lihat [TODO](#todo).
-- Kegagalan ekspor terlihat di `tracing_spans_exported_total{result="error"}`, kecuali span yang di-drop saat queue batch processor penuh — yang tidak terhitung di mana pun; perhitungannya ada di [TODO](#todo).
-- Controller ingress-nginx yang dipasang `make cluster-up` sudah pensiun: rilis terakhirnya `controller-v1.15.1`, dan setelah Maret 2026 tidak ada rilis, bugfix, maupun patch keamanan. Dukungan resminya berhenti di Kubernetes 1.35 sementara `kind.yaml` memin node image 1.36.1. Deployment yang ada tetap jalan dan image-nya tetap tersedia; penggantinya di [TODO](#todo).
-- Consumer nack tanpa requeue: handler yang gagal langsung ke DLQ, tanpa jeda dan tanpa percobaan ulang. Retry berjenjang ada di [TODO](#todo).
+- *Constructor injection* wired without a container. In the *composition root*, `internal/app/modules.go`, modules are registered by hand as `router.Registrar` and `messaging.Handler` values — *self-registration* through `init()` comes too early: *package initialization* runs before `main`, so a registry would be built before anything is dialed. An unregistered module still compiles, but its routes never exist.
+- *Fail-fast* startup. Connections are dialed in `app.New` — Postgres unconditionally, Redis, RabbitMQ, and MinIO only when their `*_ENABLED` flag is on — and a failed dial stops the startup. That is deliberate: a pod that cannot reach what it needs never enters *rotation*, and a wrong host or credential surfaces at start instead of on the first request. The same outage later only turns the pod `NotReady` until the dependency recovers.
+- Tracing is always installed. `tracing.Setup` registers a global `TracerProvider` on every boot, and *head-based sampling* is the only setting: at `TRACING_SAMPLE_RATIO=0` the sampler drops every trace this service starts, while `ParentBased` still records and exports a trace that arrives with the *sampled* flag set. The trade is a single code path in development and production — broken *context propagation*, or a span that is never ended, fails the same way everywhere instead of hiding where tracing happens to be off. At ratio 0 the endpoint still carries a value — the default `http://localhost:4318` — so the config names a collector nothing will ever reach; making it optional is in [TODO](#todo).
+- *Fail-open* rate limiting. When the quota check (`Limiter.Allow`) errors, the limiter logs a warning once and the request passes with no quota applied. The trade is *graceful degradation*: an outage in Redis should not reach the API, and *edge* rate limiting keeps running *per-IP* at the ingress (`deploy/ingress.yaml`). While Redis is unavailable, one subject can issue unbounded requests, and the `ratelimit_degraded` gauge is the only signal. Making the policy configurable is in [TODO](#todo).
+- Span drops go uncounted. `tracing_spans_exported_total` counts what reaches the exporter, but the SDK's `BatchSpanProcessor` discards spans on *queue overflow* well before that, recording the loss only in an internal counter. The exporter was the one seam the SDK exposes, so that is where the counter went. The metric can read 100% `ok` while spans disappear upstream; counting at `OnEnd` is in [TODO](#todo).
+- Retired ingress controller. `make cluster-up` installs `controller-v1.15.1`, the final release: upstream declared *retirement*, and after March 2026 there are no releases, no bugfixes, and no security patches. It stays because existing deployments keep working and the published images remain available, while moving means re-expressing the *per-IP* limits under another API. The support matrix ends at Kubernetes 1.35 while `kind.yaml` pins node image 1.36.1, so the pairing runs untested upstream; the replacement is in [TODO](#todo).
+- No consumer retry. A handler that returns an error is nacked without requeue and *dead-lettered* at once, and so is a message whose routing key has no handler. That is deliberate: requeueing in place turns a *poison message* into an endless *redelivery loop* that starves the queue. A dependency that blips for a second still costs a dead letter someone has to replay by hand; staged retry is in [TODO](#todo).
+- Development-only API docs. The `/` redirect and `/swagger/*any` routes are registered only when `ENV=development`, though the generated OpenAPI document is compiled into the binary either way. The trade is a smaller *attack surface*: the spec enumerates every route, parameter, and schema. Elsewhere the contract has to be read from `docs/swagger.json` or from a local run.
 
 ---
 
 ## TODO
 
 - *Scaffolding*: generate a new service from this boilerplate.
-- Optional tracing endpoint: drop the `TRACING_ENDPOINT` requirement when `TRACING_SAMPLE_RATIO` is 0.
+- Optional tracing endpoint: drop the `TRACING_ENDPOINT` default and require it only when `TRACING_SAMPLE_RATIO` is above 0.
+- Configurable limiter fail mode: choose *fail-open* or *fail-closed* through `RATELIMIT_FAIL_MODE`.
 - Staged consumer retry: *redeliver* a failed message with *backoff*, *dead-lettering* it only after the attempts run out.
 - Span accounting: count produced spans at `OnEnd`.
 - Autoscaling with HorizontalPodAutoscaler: *horizontal scaling* of the Deployment's replicas from observed metrics.
