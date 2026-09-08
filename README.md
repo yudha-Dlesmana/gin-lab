@@ -527,7 +527,23 @@ Karena validasi budget outbound di config, kombinasi retry × timeout tidak akan
 
 ---
 
-## Shutdown
+## Lifecycle
+### Startup
+config.Load
+  └─ logging.Setup
+      └─ signal.NotifyContext           SIGINT, SIGTERM
+          └─ app.New                    dibatasi STARTUP_TIMEOUT
+              ├─ gin.SetMode
+              ├─ bind.Setup
+              ├─ metrics.New
+              ├─ tracing.Setup          closer pertama → flush terakhir
+              ├─ connect                Postgres, Redis, RabbitMQ, MinIO
+              ├─ buildModules           health, auth, ratelimit, publisher, consumer
+              ├─ router.New / NewAdmin
+              ├─ newServer ×2
+              └─ listen                 closer terakhir → ditutup pertama
+                  └─ app.Run            consumer.Start, serve admin + public
+### Shutdown
 
 `SIGINT`/`SIGTERM` memulai urutan berikut, dibatasi `SHUTDOWN_TIMEOUT`:
 
@@ -671,14 +687,16 @@ Yang datang dari [Dockerfile](Dockerfile): `alpine:3.24` plus `ca-certificates`,
 
 ## Known limitations
 
-- Pendaftaran modul manual. `internal/app/modules.go` disunting tangan untuk tiap `Registrar` dan tiap message handler; tidak ada registry otomatis, jadi modul yang lupa didaftarkan tetap lolos build — hanya route-nya yang tidak pernah ada.
+- Constructor injection wired without a container. In the composition root, `internal/app/modules.go`, modules are registered by hand as `router.Registrar` and `messaging.Handler` values — self-registration through `init()` comes too early: package initialization runs before `main`, so a registry would be built before anything is dialed. An unregistered module still compiles, but its routes never exist.
+
 - Postgres wajib; dial-nya di boot dan kegagalannya menghentikan startup. Redis, MinIO, RabbitMQ opsional lewat `*_ENABLED` — tapi kalau dinyalakan, gagal dial juga menghentikan startup (kecuali RabbitMQ setelah start pertama, yang di-redial supervisor).
-- Tracing selalu terpasang; yang bisa diatur hanya samplingnya. `TRACING_SAMPLE_RATIO=0` menghentikan trace yang dimulai di sini, tapi trace dari pemanggil yang sudah sampled tetap direkam dan diekspor. `TRACING_ENDPOINT` tetap wajib diisi walau ratio 0 — lihat [TODO](#todo).
-- Kegagalan ekspor terlihat di `tracing_spans_exported_total{result="error"}`, kecuali span yang di-drop saat queue batch processor penuh — yang tidak terhitung di mana pun.
 - Rate limit fail open. Kalau kebijakanmu menuntut fail closed, ubah cabang error di `internal/http/middleware/ratelimit.go`.
+- Swagger UI hanya hidup di `ENV=development`.
+
+- Tracing selalu terpasang; yang bisa diatur hanya samplingnya. `TRACING_SAMPLE_RATIO=0` menghentikan trace yang dimulai di sini, tapi trace dari pemanggil yang sudah sampled tetap direkam dan diekspor. `TRACING_ENDPOINT` tetap wajib diisi walau ratio 0 — lihat [TODO](#todo).
+- Kegagalan ekspor terlihat di `tracing_spans_exported_total{result="error"}`, kecuali span yang di-drop saat queue batch processor penuh — yang tidak terhitung di mana pun; perhitungannya ada di [TODO](#todo).
 - Controller ingress-nginx yang dipasang `make cluster-up` sudah pensiun: rilis terakhirnya `controller-v1.15.1`, dan setelah Maret 2026 tidak ada rilis, bugfix, maupun patch keamanan. Dukungan resminya berhenti di Kubernetes 1.35 sementara `kind.yaml` memin node image 1.36.1. Deployment yang ada tetap jalan dan image-nya tetap tersedia; penggantinya di [TODO](#todo).
 - Consumer nack tanpa requeue: handler yang gagal langsung ke DLQ, tanpa jeda dan tanpa percobaan ulang. Retry berjenjang ada di [TODO](#todo).
-- Swagger UI hanya hidup di `ENV=development`.
 
 ---
 
@@ -687,6 +705,7 @@ Yang datang dari [Dockerfile](Dockerfile): `alpine:3.24` plus `ca-certificates`,
 - *Scaffolding*: generate a new service from this boilerplate.
 - Optional tracing endpoint: drop the `TRACING_ENDPOINT` requirement when `TRACING_SAMPLE_RATIO` is 0.
 - Staged consumer retry: *redeliver* a failed message with *backoff*, *dead-lettering* it only after the attempts run out.
+- Span accounting: count produced spans at `OnEnd`.
 - Autoscaling with HorizontalPodAutoscaler: *horizontal scaling* of the Deployment's replicas from observed metrics.
 - Network isolation with NetworkPolicy: *ingress* and *egress* rules that isolate this pod from unselected traffic.
 - Manifest apply in CI: prove a cluster accepts the manifests and the rollout succeeds.
