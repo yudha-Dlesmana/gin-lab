@@ -528,6 +528,7 @@ Karena validasi budget outbound di config, kombinasi retry × timeout tidak akan
 ---
 
 ## Lifecycle
+
 ### Startup
 config.Load
   └─ logging.Setup
@@ -543,6 +544,7 @@ config.Load
               ├─ newServer ×2
               └─ listen                 closer terakhir → ditutup pertama
                   └─ app.Run            consumer.Start, serve admin + public
+
 ### Shutdown
 
 `SIGINT`/`SIGTERM` memulai urutan berikut, dibatasi `SHUTDOWN_TIMEOUT`:
