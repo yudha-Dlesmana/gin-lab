@@ -7,7 +7,7 @@ Boilerplate for a RESTful service in Go. This repository provides infrastructure
 | Gin | HTTP framework; two separate engines — public and admin |
 | Postgres | Required. Dialed at startup; the process exits if unreachable. |
 | Redis, MinIO, RabbitMQ | Optional (`REDIS_ENABLED`, `MINIO_ENABLED`, `RABBITMQ_ENABLED`) |
-| OpenTelemetry, Prometheus | Cross-cutting, always on; OTLP/HTTP traces, private Prometheus registry on the admin port |
+| OpenTelemetry, Prometheus | Cross-cutting, always installed; OTLP/HTTP traces when an endpoint is set, private Prometheus registry on the admin port |
 | Kubernetes | Deploy artifacts under `deploy/`, validated by kubeconform in CI |
 
 - Go 1.26.6, module `gin-boilerplate`
@@ -36,7 +36,7 @@ Boilerplate for a RESTful service in Go. This repository provides infrastructure
 | `internal/httpclient` | outbound calls: retries idempotent requests, trips a circuit breaker, maps failures to `apperror` |
 | `internal/health` | readiness: probes dependencies in parallel, serves the live and ready endpoints, reports draining |
 | `internal/metrics` | instrumentation: owns a private Prometheus registry, implements the recorder interfaces other packages declare, exposes `/metrics` |
-| `internal/tracing` | trace export: sets up the OTLP/HTTP exporter and sampler, counts every span it ships |
+| `internal/tracing` | trace export: installs the sampler and propagator, adds the OTLP/HTTP exporter when an endpoint is set, counts every span it ships |
 | `internal/profiling` | pprof: serves `net/http/pprof` on the admin port, applies the configured profile rates |
 | `internal/logging` | log setup: picks level and format, installs the global logger, adds request id and trace ids from the context |
 | `migrations` | schema history: golang-migrate SQL files, embedded into the binary |
@@ -373,10 +373,11 @@ Cross-field validation rules:
 - `SHUTDOWN_DRAIN_DELAY` ≤ `SHUTDOWN_TIMEOUT`
 - `POSTGRES_MAX_IDLE_CONNECTIONS` ≤ `POSTGRES_MAX_OPEN_CONNECTIONS`
 - `RABBITMQ_RECONNECT_MAX_DELAY` ≥ `RABBITMQ_RECONNECT_BASE_DELAY`
+- `TRACING_SAMPLE_RATIO` above 0 requires `TRACING_ENDPOINT` — a sampler that starts traces needs somewhere to send them. The reverse is allowed: `ParentBased` hands an inbound sampled trace to the exporter whatever the ratio, so a collector without sampling is a service that only forwards what arrives
 - `RATELIMIT_ENABLED=true` requires `REDIS_ENABLED=true` — Redis stores the limiter's state
 - **outbound budget** (`OUTBOUND_*`): `MAX_ATTEMPTS × TIMEOUT` plus backoff (`RETRY_BASE_DELAY`) must stay under `HTTP_HANDLER_TIMEOUT`, so retries never spend the deadline of the request they serve
 
-The rate-limit and outbound-budget rules compare fields across structs, which a tag cannot reach. They live in `configInvariants` and name the offending env var.
+The rate-limit, tracing, and outbound-budget rules compare fields across structs, which a tag cannot reach. They live in `configInvariants` and name the offending env var.
 
 Optional features are validated with custom tags, `requiredifon` and `excludedunlesson`, which name the flag by its env var. Every `AUTH_*`, `RATELIMIT_*`, `REDIS_*`, `RABBITMQ_*`, and `MINIO_*` field must stay unset while its own `*_ENABLED` is `false`. Every field except `REDIS_PASSWORD` and `REDIS_DB` becomes mandatory once the flag is `true`. "Unset" here means the zero value, so an empty line satisfies the rule as well as a missing one.
 
@@ -421,7 +422,7 @@ Some values are checked for shape rather than size:
 | Variable | Shape |
 | --- | --- |
 | `PORT`, `ADMIN_PORT`, `POSTGRES_PORT`, `REDIS_PORT`, `RABBITMQ_PORT` | numeric |
-| `AUTH_JWKS_URL`, `TRACING_ENDPOINT` | a URL with an `http` or `https` scheme |
+| `AUTH_JWKS_URL`, `TRACING_ENDPOINT` | a URL with an `http` or `https` scheme, checked only when the value is set |
 | `TRUSTED_PROXIES` | a list of CIDRs; `0.0.0.0/0` and `::/0` are rejected |
 
 Leave `TRUSTED_PROXIES` empty when nothing proxies in front.
@@ -440,9 +441,11 @@ Secret fields use `config.Secret`: `String()`, `GoString()`, and `MarshalJSON()`
 
 The full variable list lives in [.env.example](.env.example). Groups: `HTTP_*`, `OUTBOUND_*`, `AUTH_*`, `RATELIMIT_*`, `STARTUP_*`, `SHUTDOWN_*`, `POSTGRES_*`, `REDIS_*`, `RABBITMQ_*`, `MINIO_*`, `TRACING_*`, `PPROF_*`, plus the standalone `SERVICE_NAME`, `ENV`, `LOG_LEVEL`, `PORT`, `ADMIN_PORT`, and `TRUSTED_PROXIES`.
 
-Postgres and tracing are required: the database is always dialed and the exporter always installed, so `POSTGRES_*` and `TRACING_*` are validated on every boot.
+Postgres is required: the database is dialed in `app.New`, so `POSTGRES_*` is validated on every boot.
 
 Optional features default to off in code: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` sets their flags to `true` with each group filled in.
+
+Tracing is optional too, through values rather than a flag. `TRACING_SAMPLE_RATIO=0` stops this service from starting traces of its own; an empty `TRACING_ENDPOINT` stops it exporting the ones that arrive. The endpoint is checked for shape when set, and demanded only once the ratio is above 0.
 
 ---
 
@@ -452,7 +455,7 @@ Optional features default to off in code: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `
 
 The access line from `Logger()` uses the message `request`, with `method`, `path`, `status`, `latency`, and `ip`; `sub` and `query` join when they are set. When a handler runs out of time the recorded `status` is forced to 504 — the handler has been abandoned, so whatever status it managed to write no longer matches what the client received. The level is warn for 5xx and info for everything else. The `error` line for a 5xx is written once, by `response.Error`, cause included. One failed request therefore produces exactly one error line, not two.
 
-**Trace.** OTLP/HTTP to `TRACING_ENDPOINT` (path `/v1/traces`), sampled by `ParentBased(TraceIDRatioBased(TRACING_SAMPLE_RATIO))`, propagated as W3C `traceparent` plus baggage. Instrumentation sits on inbound HTTP (otelgin, with `/swagger` filtered out), GORM (otelgorm), Redis (redisotel), outbound HTTP (otelhttp — the MinIO client included), and RabbitMQ, where the trace headers are injected on publish and extracted on consume, so one trace spans the broker.
+**Trace.** OTLP/HTTP to `TRACING_ENDPOINT` when one is set (path `/v1/traces`), sampled by `ParentBased(TraceIDRatioBased(TRACING_SAMPLE_RATIO))`, propagated as W3C `traceparent` plus baggage. With no endpoint the `TracerProvider` is built without an exporter and everything else stays: the same sampler decides, the same propagator injects, and the spans that are recorded are discarded at `End` instead of shipped. Instrumentation sits on inbound HTTP (otelgin, with `/swagger` filtered out), GORM (otelgorm), Redis (redisotel), outbound HTTP (otelhttp — the MinIO client included), and RabbitMQ, where the trace headers are injected on publish and extracted on consume, so one trace spans the broker.
 
 The exporter is wrapped in a counter: `tracing_spans_exported_total{result}` separates the spans that were shipped from the ones that were refused. An export failure also surfaces as a warn line named `otel`, but a log line cannot be fed to `rate()` and carries no ok:error ratio — the "collector is down" alert in `prometheusrule.yaml` rests on the metric, not on the log. What it does not cover: spans dropped when the batch processor queue fills never reach the exporter, so they are never counted.
 
@@ -694,7 +697,7 @@ What the [Dockerfile](Dockerfile) provides: `alpine:3.24` with `ca-certificates`
 
 - *Constructor injection* wired without a container. In the *composition root*, `internal/app/modules.go`, modules are registered by hand as `router.Registrar` and `messaging.Handler` values — *self-registration* through `init()` comes too early: *package initialization* runs before `main`, so a registry would be built before anything is dialed. An unregistered module still compiles, but its routes never exist.
 - *Fail-fast* startup. Connections are dialed in `app.New` — Postgres unconditionally, Redis, RabbitMQ, and MinIO only when their `*_ENABLED` flag is on — and a failed dial stops the startup. That is deliberate: a pod that cannot reach what it needs never enters *rotation*, and a wrong host or credential surfaces at start instead of on the first request. The same outage later only turns the pod `NotReady` until the dependency recovers.
-- Tracing is always installed. `tracing.Setup` registers a global `TracerProvider` on every boot, and *head-based sampling* is the only setting: at `TRACING_SAMPLE_RATIO=0` the sampler drops every trace this service starts, while `ParentBased` still records and exports a trace that arrives with the *sampled* flag set. The trade is a single code path in development and production — broken *context propagation*, or a span that is never ended, fails the same way everywhere instead of hiding where tracing happens to be off. At ratio 0 the endpoint still carries a value — the default `http://localhost:4318` — so the config names a collector nothing will ever reach; making it optional is in [TODO](#todo).
+- Tracing is optional; the tracer provider is not. `tracing.Setup` registers a global `TracerProvider`, the sampler, and the W3C propagator whatever the configuration, and adds the OTLP exporter only when `TRACING_ENDPOINT` carries a value — *head-based sampling* stays the only setting, so at `TRACING_SAMPLE_RATIO=0` the sampler drops every trace this service starts while `ParentBased` still records one that arrives with the *sampled* flag set. Keeping the sampler and the propagator outside that branch is deliberate: a Drop decision clears the *sampled* flag on the way out, so a service that stopped sampling in order to stop exporting would silence every service behind it as well. The price is a service that exports nothing and still records what is handed to it — spans built and discarded, a gap where its work belongs — and nothing in the metrics tells that apart from an exporter that is failing; the gauge and the alert that would are in [TODO](#todo).
 - *Fail-open* rate limiting. When the quota check (`Limiter.Allow`) errors, the limiter logs a warning once and the request passes with no quota applied. The trade is *graceful degradation*: an outage in Redis should not reach the API, and *edge* rate limiting keeps running *per-IP* at the ingress (`deploy/ingress.yaml`). While Redis is unavailable, one subject can issue unbounded requests, and the `ratelimit_degraded` gauge is the only signal. Making the policy configurable is in [TODO](#todo).
 - Span drops go uncounted. `tracing_spans_exported_total` counts what reaches the exporter, but the SDK's `BatchSpanProcessor` discards spans on *queue overflow* well before that, recording the loss only in an internal counter. The exporter was the one seam the SDK exposes, so that is where the counter went. The metric can read 100% `ok` while spans disappear upstream; counting at `OnEnd` is in [TODO](#todo).
 - Retired ingress controller. `make cluster-up` installs `controller-v1.15.1`, the final release: upstream declared *retirement*, and after March 2026 there are no releases, no bugfixes, and no security patches. It stays because existing deployments keep working and the published images remain available, while moving means re-expressing the *per-IP* limits under another API. The support matrix ends at Kubernetes 1.35 while `kind.yaml` pins node image 1.36.1, so the pairing runs untested upstream; the replacement is in [TODO](#todo).
@@ -706,10 +709,10 @@ What the [Dockerfile](Dockerfile) provides: `alpine:3.24` with `ca-certificates`
 ## TODO
 
 - *Scaffolding*: generate a new service from this boilerplate.
-- Optional tracing endpoint: drop the `TRACING_ENDPOINT` default and require it only when `TRACING_SAMPLE_RATIO` is above 0.
 - Configurable limiter fail mode: choose *fail-open* or *fail-closed* through `RATELIMIT_FAIL_MODE`.
 - Staged consumer retry: *redeliver* a failed message with *backoff*, *dead-lettering* it only after the attempts run out.
 - Span accounting: count produced spans at `OnEnd`.
+- Tracing visibility: separate a service that was told not to export from one that cannot.
 - Autoscaling with HorizontalPodAutoscaler: *horizontal scaling* of the Deployment's replicas from observed metrics.
 - Network isolation with NetworkPolicy: *ingress* and *egress* rules that isolate this pod from unselected traffic.
 - Manifest apply in CI: prove a cluster accepts the manifests and the rollout succeeds.
