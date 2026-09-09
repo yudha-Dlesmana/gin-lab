@@ -97,7 +97,8 @@ func TestADisabledFeatureAcceptsItsKeysLeftBlank(t *testing.T) {
 	var body strings.Builder
 	for _, details := range featureDetails {
 		for key := range details {
-			body.WriteString(key + "=\n")
+			body.WriteString(key)
+			body.WriteString("=\n")
 		}
 	}
 
