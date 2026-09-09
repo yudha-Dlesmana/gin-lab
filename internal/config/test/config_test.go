@@ -227,11 +227,15 @@ func TestLoadAppliesTracingDefaults(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	if want := "http://localhost:4318"; cfg.Tracing.Endpoint != want {
-		t.Errorf("Endpoint = %q, want %q", cfg.Tracing.Endpoint, want)
+	if cfg.Tracing.Endpoint != "" {
+		t.Errorf("Endpoint = %q, want empty: a default collector address is a service that boots, "+
+			"reports healthy, and ships every span at a socket nobody listens on",
+			cfg.Tracing.Endpoint)
 	}
-	if cfg.Tracing.SampleRatio != 1 {
-		t.Errorf("SampleRatio = %v, want 1", cfg.Tracing.SampleRatio)
+	if cfg.Tracing.SampleRatio != 0 {
+		t.Errorf("SampleRatio = %v, want 0: the two defaults are one decision — a ratio above 0 "+
+			"with no endpoint left to fall back on fails the invariant on an otherwise empty "+
+			"configuration", cfg.Tracing.SampleRatio)
 	}
 }
 

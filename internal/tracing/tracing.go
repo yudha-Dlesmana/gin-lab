@@ -36,26 +36,31 @@ func Setup(
 		return nil, fmt.Errorf("resource: %w", err)
 	}
 
-	exp, err := otlptracehttp.New(ctx,
-		otlptracehttp.WithEndpointURL(cfg.Endpoint),
-		otlptracehttp.WithURLPath("/v1/traces"),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("otlp exporter: %w", err)
-	}
-
-	var spans sdktrace.SpanExporter = exp
-	if rec != nil {
-		spans = measuredExporter{SpanExporter: exp, rec: rec}
-	}
-
-	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(spans),
+	opts := []sdktrace.TracerProviderOption{
 		sdktrace.WithResource(res),
 		sdktrace.WithSampler(
 			sdktrace.ParentBased(sdktrace.TraceIDRatioBased(cfg.SampleRatio)),
 		),
-	)
+	}
+
+	if cfg.Endpoint != "" {
+		exp, err := otlptracehttp.New(ctx,
+			otlptracehttp.WithEndpointURL(cfg.Endpoint),
+			otlptracehttp.WithURLPath("/v1/traces"),
+		)
+		if err != nil {
+			return nil, fmt.Errorf("otlp exporter: %w", err)
+		}
+
+		var spans sdktrace.SpanExporter = exp
+		if rec != nil {
+			spans = measuredExporter{SpanExporter: exp, rec: rec}
+		}
+
+		opts = append(opts, sdktrace.WithBatcher(spans))
+	}
+
+	tp := sdktrace.NewTracerProvider(opts...)
 
 	otel.SetTracerProvider(tp)
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(

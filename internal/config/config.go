@@ -67,7 +67,7 @@ type OutboundConfig struct {
 	BreakerReset    time.Duration `mapstructure:"OUTBOUND_BREAKER_RESET" validate:"required,gtedur=1s"`
 }
 type TracingConfig struct {
-	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"required,http_url"`
+	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"omitempty,http_url"`
 	SampleRatio float64 `mapstructure:"TRACING_SAMPLE_RATIO" validate:"gte=0,lte=1"`
 }
 type ProfilingConfig struct {
@@ -221,9 +221,25 @@ func rateLimitRequiresRedis(sl validator.StructLevel) {
 	}
 }
 
+const tagTracingNeedsEndpoint = "tracingneedsendpoint"
+
+func samplingRequiresTracingEndpoint(sl validator.StructLevel) {
+	c := sl.Current().Interface().(Config)
+	if c.Tracing.SampleRatio > 0 && c.Tracing.Endpoint == "" {
+		sl.ReportError(
+			c.Tracing.Endpoint,
+			"TRACING_ENDPOINT",
+			"Endpoint",
+			tagTracingNeedsEndpoint,
+			"",
+		)
+	}
+}
+
 func configInvariants(sl validator.StructLevel) {
 	outboundBudgetFitsHandlerTimeout(sl)
 	rateLimitRequiresRedis(sl)
+	samplingRequiresTracingEndpoint(sl)
 }
 
 func Load(version string) (Config, error) {
@@ -250,6 +266,10 @@ func Load(version string) (Config, error) {
 		"{0}: rate limiting needs REDIS_ENABLED=true"); err != nil {
 		return Config{}, err
 	}
+	if err = validation.RegisterMessage(val, trans, tagTracingNeedsEndpoint,
+		"{0}: a sample ratio above 0 needs a collector to export to"); err != nil {
+		return Config{}, err
+	}
 
 	vi.SetDefault("SERVICE_NAME", "gin-boilerplate")
 	vi.SetDefault("ENV", "development")
@@ -273,8 +293,7 @@ func Load(version string) (Config, error) {
 	vi.SetDefault("OUTBOUND_BREAKER_FAILURES", "5")
 	vi.SetDefault("OUTBOUND_BREAKER_RESET", "30s")
 
-	vi.SetDefault("TRACING_ENDPOINT", "http://localhost:4318")
-	vi.SetDefault("TRACING_SAMPLE_RATIO", 1.0)
+	vi.SetDefault("TRACING_SAMPLE_RATIO", 0.0)
 
 	vi.SetDefault("PPROF_BLOCK_PROFILE_RATE", 0)
 	vi.SetDefault("PPROF_MUTEX_PROFILE_FRACTION", 0)
