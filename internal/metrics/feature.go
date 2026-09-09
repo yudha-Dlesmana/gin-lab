@@ -8,6 +8,7 @@ const (
 	FeatureMinio     Feature = "minio"
 	FeatureAuth      Feature = "auth"
 	FeatureRateLimit Feature = "ratelimit"
+	FeatureTracing   Feature = "tracing"
 )
 
 var allFeatures = []Feature{
@@ -16,6 +17,7 @@ var allFeatures = []Feature{
 	FeatureMinio,
 	FeatureAuth,
 	FeatureRateLimit,
+	FeatureTracing,
 }
 
 func (m *Metrics) SetFeatureEnabled(f Feature, enabled bool) {

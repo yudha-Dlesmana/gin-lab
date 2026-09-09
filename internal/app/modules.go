@@ -14,6 +14,7 @@ import (
 	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/profiling"
+	"gin-boilerplate/internal/tracing"
 )
 
 type modules struct {
@@ -70,6 +71,7 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	metricSvc.SetFeatureEnabled(metrics.FeatureMinio, c.minio != nil)
 	metricSvc.SetFeatureEnabled(metrics.FeatureAuth, verifier != nil)
 	metricSvc.SetFeatureEnabled(metrics.FeatureRateLimit, limiter != nil)
+	metricSvc.SetFeatureEnabled(metrics.FeatureTracing, tracing.Exporting(cfg.Tracing))
 
 	var publisher *messaging.Publisher
 	var consumer *messaging.Consumer

@@ -75,8 +75,19 @@ spec:
 
     - name: gin-boilerplate.tracing
       rules:
+        - alert: TracingDisabled
+          expr: |
+            app_feature_enabled{feature="tracing"} == 0
+              and on(pod) sum by (pod) (rate(http_request_duration_seconds_count[10m])) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} serves traffic with no collector configured, so its spans stop here"
+
         - alert: TracingExportFailing
-          expr: rate(tracing_spans_exported_total{result="error"}[10m]) > 0
+          expr: |
+            rate(tracing_spans_exported_total{result="error"}[10m]) > 0
           for: 15m
           labels:
             severity: warning

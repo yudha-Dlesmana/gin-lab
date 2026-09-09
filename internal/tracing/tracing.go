@@ -43,7 +43,7 @@ func Setup(
 		),
 	}
 
-	if cfg.Endpoint != "" {
+	if Exporting(cfg) {
 		exp, err := otlptracehttp.New(ctx,
 			otlptracehttp.WithEndpointURL(cfg.Endpoint),
 			otlptracehttp.WithURLPath("/v1/traces"),
@@ -70,3 +70,5 @@ func Setup(
 
 	return tp.Shutdown, nil
 }
+
+func Exporting(cfg config.TracingConfig) bool { return cfg.Endpoint != "" }

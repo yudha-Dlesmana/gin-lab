@@ -111,8 +111,6 @@ func TestEachToggleLightsUpItsOwnFeatureAndNoOther(t *testing.T) {
 				c.RateLimit = config.RateLimitConfig{Enabled: true, RPS: 10, Burst: 10}
 			},
 		},
-		// The gauges below read the wiring, not the config key: an ENABLED that
-		// never became a connection has to read 0.
 		"rabbitmq": {
 			want:  "rabbitmq",
 			cfg:   func(_ *testing.T, _ *config.Config) {},
@@ -127,6 +125,12 @@ func TestEachToggleLightsUpItsOwnFeatureAndNoOther(t *testing.T) {
 			want:  "minio",
 			cfg:   func(_ *testing.T, _ *config.Config) {},
 			conns: NewConnections(ConnSpec{Minio: &minio.Client{}}),
+		},
+		"tracing": {
+			want: "tracing",
+			cfg: func(_ *testing.T, c *config.Config) {
+				c.Tracing = config.TracingConfig{Endpoint: "http://tempo:4318"}
+			},
 		},
 	}
 
