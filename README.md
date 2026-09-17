@@ -263,7 +263,7 @@ Public routes are declared by the module, not the router — see [Adding a modul
 
 Active when `RATELIMIT_ENABLED=true`, which **requires `REDIS_ENABLED=true`** — config refuses to start when Redis is off. Quota lives in Redis (`redis_rate`), keyed by the JWT subject. A request without one is recorded as `skipped` and passed along: per-origin limiting belongs to the ingress. Every response the limiter rules on carries `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset`; a rejected one adds `Retry-After`.
 
-When Redis fails the limiter **fails open** — the request goes through, `ratelimit_degraded` flips to 1, and the limiter logs a warning once per transition, not per request. Recovery is symmetric. A request whose context is already gone is recorded as `canceled` and passed along untouched.
+When the quota check fails, `RATELIMIT_FAIL_MODE` decides what happens: `open` lets the request through with no quota applied, `closed` rejects it as `UNAVAILABLE` (503). A fail-closed rejection carries no `RateLimit-*` headers and no `Retry-After` — the limiter never answered, so every one of those numbers would be invented. Either way `ratelimit_degraded` flips to 1 and the limiter logs a warning once per transition, not per request, naming the mode it is in. Recovery is symmetric. A request whose context is already gone is recorded as `canceled` and passed along untouched, in both modes.
 
 ---
 
@@ -392,6 +392,7 @@ Values checked against a fixed set:
 | `POSTGRES_SSL_MODE` | `disable`, `require`, `verify-ca`, `verify-full` |
 | `AUTH_ALGORITHMS` | `RS256`, `RS384`, `RS512`, `ES256`, `ES384`, `ES512` |
 | `MINIO_USE_SSL` | `true`, `false` |
+| `RATELIMIT_FAIL_MODE` | `open`, `closed` |
 
 Values checked against a range:
 
@@ -457,7 +458,7 @@ The access line from `Logger()` uses the message `request`, with `method`, `path
 
 **Trace.** OTLP/HTTP to `TRACING_ENDPOINT` when one is set (path `/v1/traces`), sampled by `ParentBased(TraceIDRatioBased(TRACING_SAMPLE_RATIO))`, propagated as W3C `traceparent` plus baggage. With no endpoint the `TracerProvider` is built without an exporter and everything else stays: the same sampler decides, the same propagator injects, and the spans that are recorded are discarded at `End` instead of shipped. Instrumentation sits on inbound HTTP (otelgin, with `/swagger` filtered out), GORM (otelgorm), Redis (redisotel), outbound HTTP (otelhttp — the MinIO client included), and RabbitMQ, where the trace headers are injected on publish and extracted on consume, so one trace spans the broker.
 
-The exporter is wrapped in a counter: `tracing_spans_exported_total{result}` separates the spans that were shipped from the ones that were refused. An export failure also surfaces as a warn line named `otel`, but a log line cannot be fed to `rate()` and carries no ok:error ratio — the "collector is down" alert in `prometheusrule.yaml` rests on the metric, not on the log. What it does not cover: spans dropped when the batch processor queue fills never reach the exporter, so they are never counted.
+The exporter is wrapped in a counter: `tracing_spans_exported_total{result}` separates the spans that were shipped from the ones that were refused. An export failure also surfaces as a warn line named `otel`, but a log line cannot be fed to `rate()` and carries no ok:error ratio — the "collector is down" alert in `prometheusrule.yaml` rests on the metric, not on the log. A second counter sits in front of it: `tracing_span_recorded_total` counts every span the SDK finishes recording, at `OnEnd`, before the batch queue. The distance between the two is where the `BatchSpanProcessor` discarded spans on *queue overflow*. A span the sampler drops never reaches `OnEnd` at all, so at `TRACING_SAMPLE_RATIO=0` with no sampled parent both counters read 0 rather than a small number.
 
 **Metrics.** A private registry — not `prometheus.DefaultRegisterer` — plus the Go and process collectors, exposed on the admin port:
 
@@ -467,6 +468,7 @@ The exporter is wrapped in a counter: `tracing_spans_exported_total{result}` sep
 | `http_requests_in_flight` | — | requests currently being served |
 | `ratelimit_decisions_total` | `result`: allow, deny, error, canceled, skipped | limiter decisions |
 | `ratelimit_degraded` | — | 1 while the limiter is failing open |
+| `tracing_span_recorded_total` | — | spans the SDK finished recording, before the exporter |
 | `tracing_spans_exported_total` | `result`: ok, error | spans shipped versus refused |
 | `app_feature_enabled` | `feature`: redis, rabbitmq, minio, auth, ratelimit, tracing | 1 when the feature is wired into this pod |
 | `messaging_published_total` | `result`: published, nacked, unroutable, failed | publish outcome |
@@ -697,9 +699,9 @@ What the [Dockerfile](Dockerfile) provides: `alpine:3.24` with `ca-certificates`
 
 - *Constructor injection* wired without a container. In the *composition root*, `internal/app/modules.go`, modules are registered by hand as `router.Registrar` and `messaging.Handler` values — *self-registration* through `init()` comes too early: *package initialization* runs before `main`, so a registry would be built before anything is dialed. An unregistered module still compiles, but its routes never exist.
 - *Fail-fast* startup. Connections are dialed in `app.New` — Postgres unconditionally, Redis, RabbitMQ, and MinIO only when their `*_ENABLED` flag is on — and a failed dial stops the startup. That is deliberate: a pod that cannot reach what it needs never enters *rotation*, and a wrong host or credential surfaces at start instead of on the first request. The same outage later only turns the pod `NotReady` until the dependency recovers.
+- *Fail-open* rate limiting by default. `RATELIMIT_FAIL_MODE` carries no default — it is required whenever the limiter is on — and both `.env.example` and `deploy/configmap.yaml.example` ship `open`. The trade is *graceful degradation*: an outage in Redis should not reach the API, and *edge* rate limiting keeps running *per-IP* at the ingress (`deploy/ingress.yaml`). Under `open` one subject can issue unbounded requests while Redis is unavailable, and the `ratelimit_degraded` gauge is the only signal; under `closed` the warning is still written once per transition, but `response.Error` logs every 5xx, so the same outage costs one error line per rejected request.
 - Tracing is optional; the tracer provider is not. `tracing.Setup` registers a global `TracerProvider`, the sampler, and the W3C propagator whatever the configuration, and adds the OTLP exporter only when `TRACING_ENDPOINT` carries a value — *head-based sampling* stays the only setting, so at `TRACING_SAMPLE_RATIO=0` the sampler drops every trace this service starts while `ParentBased` still records one that arrives with the *sampled* flag set. Keeping the sampler and the propagator outside that branch is deliberate: a Drop decision clears the *sampled* flag on the way out, so a service that stopped sampling in order to stop exporting would silence every service behind it as well. The price is a service that exports nothing and still records what is handed to it — spans built and discarded, a gap where its work belongs in a trace that continues on both sides of it.
-- *Fail-open* rate limiting. When the quota check (`Limiter.Allow`) errors, the limiter logs a warning once and the request passes with no quota applied. The trade is *graceful degradation*: an outage in Redis should not reach the API, and *edge* rate limiting keeps running *per-IP* at the ingress (`deploy/ingress.yaml`). While Redis is unavailable, one subject can issue unbounded requests, and the `ratelimit_degraded` gauge is the only signal. Making the policy configurable is in [TODO](#todo).
-- Span drops go uncounted. `tracing_spans_exported_total` counts what reaches the exporter, but the SDK's `BatchSpanProcessor` discards spans on *queue overflow* well before that, recording the loss only in an internal counter. The exporter was the one seam the SDK exposes, so that is where the counter went. The metric can read 100% `ok` while spans disappear upstream; counting at `OnEnd` is in [TODO](#todo).
+- Span drops are inferred, not counted. `tracing_span_recorded_total` counts at `OnEnd` and `tracing_spans_exported_total` at the exporter, so the spans `BatchSpanProcessor` discards on *queue overflow* appear as the gap between them. The SDK keeps that loss in an internal counter and exposes no seam to read it, which is why the number is a subtraction rather than a metric. A batch still in flight moves the two apart on its own, so the gap means loss only when it persists — an exact figure would need the SDK's experimental self-observability (`OTEL_GO_X_OBSERVABILITY`), and with it an OTel `MeterProvider` this service does not have.
 - Retired ingress controller. `make cluster-up` installs `controller-v1.15.1`, the final release: upstream declared *retirement*, and after March 2026 there are no releases, no bugfixes, and no security patches. It stays because existing deployments keep working and the published images remain available, while moving means re-expressing the *per-IP* limits under another API. The support matrix ends at Kubernetes 1.35 while `kind.yaml` pins node image 1.36.1, so the pairing runs untested upstream; the replacement is in [TODO](#todo).
 - No consumer retry. A handler that returns an error is nacked without requeue and *dead-lettered* at once, and so is a message whose routing key has no handler. That is deliberate: requeueing in place turns a *poison message* into an endless *redelivery loop* that starves the queue. A dependency that blips for a second still costs a dead letter someone has to replay by hand; staged retry is in [TODO](#todo).
 - Development-only API docs. The `/` redirect and `/swagger/*any` routes are registered only when `ENV=development`, though the generated OpenAPI document is compiled into the binary either way. The trade is a smaller *attack surface*: the spec enumerates every route, parameter, and schema. Elsewhere the contract has to be read from `docs/swagger.json` or from a local run.
@@ -709,9 +711,7 @@ What the [Dockerfile](Dockerfile) provides: `alpine:3.24` with `ca-certificates`
 ## TODO
 
 - *Scaffolding*: generate a new service from this boilerplate.
-- Configurable limiter fail mode: choose *fail-open* or *fail-closed* through `RATELIMIT_FAIL_MODE`.
 - Staged consumer retry: *redeliver* a failed message with *backoff*, *dead-lettering* it only after the attempts run out.
-- Span accounting: count produced spans at `OnEnd`.
 - Autoscaling with HorizontalPodAutoscaler: *horizontal scaling* of the Deployment's replicas from observed metrics.
 - Network isolation with NetworkPolicy: *ingress* and *egress* rules that isolate this pod from unselected traffic.
 - Manifest apply in CI: prove a cluster accepts the manifests and the rollout succeeds.
