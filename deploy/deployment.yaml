@@ -5,7 +5,6 @@ metadata:
   labels:
     app: gin-boilerplate
 spec:
-  replicas: 2
   selector:
     matchLabels:
       app: gin-boilerplate

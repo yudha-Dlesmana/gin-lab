@@ -44,9 +44,11 @@ type labelSelector struct {
 	MatchLabels map[string]string `yaml:"matchLabels"`
 }
 
+// Replicas is a pointer because absent and 0 mean opposite things here: absent hands the count
+// to the HPA, 0 scales the Deployment to nothing.
 type deploymentFile struct {
 	Spec struct {
-		Replicas int           `yaml:"replicas"`
+		Replicas *int          `yaml:"replicas"`
 		Selector labelSelector `yaml:"selector"`
 		Template struct {
 			Metadata struct {
@@ -63,6 +65,7 @@ type deploymentFile struct {
 					Command []string `yaml:"command"`
 				} `yaml:"initContainers"`
 				Containers []struct {
+					Name  string `yaml:"name"`
 					Image string `yaml:"image"`
 					Ports []struct {
 						Name          string `yaml:"name"`
@@ -71,6 +74,10 @@ type deploymentFile struct {
 					StartupProbe   probeSpec `yaml:"startupProbe"`
 					ReadinessProbe probeSpec `yaml:"readinessProbe"`
 					LivenessProbe  probeSpec `yaml:"livenessProbe"`
+					Resources      struct {
+						Requests map[string]string `yaml:"requests"`
+						Limits   map[string]string `yaml:"limits"`
+					} `yaml:"resources"`
 				} `yaml:"containers"`
 			} `yaml:"spec"`
 		} `yaml:"template"`
@@ -85,6 +92,30 @@ type pdbFile struct {
 		MinAvailable   *int          `yaml:"minAvailable"`
 		MaxUnavailable *int          `yaml:"maxUnavailable"`
 		Selector       labelSelector `yaml:"selector"`
+	} `yaml:"spec"`
+}
+
+// MinReplicas is a pointer for the same reason as Replicas above: the field is optional and
+// defaults to 1, so absent is a configuration, not a zero.
+type hpaFile struct {
+	Spec struct {
+		ScaleTargetRef struct {
+			APIVersion string `yaml:"apiVersion"`
+			Kind       string `yaml:"kind"`
+			Name       string `yaml:"name"`
+		} `yaml:"scaleTargetRef"`
+		MinReplicas *int `yaml:"minReplicas"`
+		MaxReplicas int  `yaml:"maxReplicas"`
+		Metrics     []struct {
+			Type     string `yaml:"type"`
+			Resource struct {
+				Name   string `yaml:"name"`
+				Target struct {
+					Type               string `yaml:"type"`
+					AverageUtilization int    `yaml:"averageUtilization"`
+				} `yaml:"target"`
+			} `yaml:"resource"`
+		} `yaml:"metrics"`
 	} `yaml:"spec"`
 }
 
@@ -300,6 +331,35 @@ func disruptionBudget(t *testing.T) pdbFile {
 	return pdb
 }
 
+func autoscaler(t *testing.T) hpaFile {
+	t.Helper()
+
+	var hpa hpaFile
+	manifest(t, "hpa.yaml", &hpa)
+
+	return hpa
+}
+
+// The replica count the cluster settles at. Once the HPA owns it, the Deployment no longer
+// carries one, and minReplicas is the floor every other budget has to be read against.
+func replicaFloor(t *testing.T) int {
+	t.Helper()
+
+	if r := podSpec(t).Spec.Replicas; r != nil {
+		t.Fatalf("deployment.yaml still sets replicas: %d while hpa.yaml targets it: every "+
+			"`kubectl apply -f deploy/` writes that number back and the HPA immediately "+
+			"scales away from it, so the two fight for as long as both are applied", *r)
+	}
+
+	spec := autoscaler(t).Spec
+	if spec.MinReplicas == nil {
+		t.Fatal("hpa.yaml sets no minReplicas: the field defaults to 1, so the floor is a " +
+			"default nobody wrote down")
+	}
+
+	return *spec.MinReplicas
+}
+
 func TestThePDBSelectsTheDeploymentsPods(t *testing.T) {
 	want := podSpec(t).Spec.Selector.MatchLabels
 	got := disruptionBudget(t).Spec.Selector.MatchLabels
@@ -394,7 +454,7 @@ func TestThePodMonitorScrapesTheAdminPortByName(t *testing.T) {
 
 func TestThePDBAllowsADrainToFinishAndStillKeepsAPodUp(t *testing.T) {
 	spec := disruptionBudget(t).Spec
-	replicas := podSpec(t).Spec.Replicas
+	replicas := replicaFloor(t)
 
 	switch {
 	case spec.MinAvailable != nil && spec.MaxUnavailable != nil:
@@ -412,8 +472,8 @@ func TestThePDBAllowsADrainToFinishAndStillKeepsAPodUp(t *testing.T) {
 				*spec.MaxUnavailable)
 		}
 		if *spec.MaxUnavailable >= replicas {
-			t.Errorf("maxUnavailable = %d with replicas = %d: the budget permits every pod to go "+
-				"at once, which is the outage the PDB exists to prevent",
+			t.Errorf("maxUnavailable = %d with minReplicas = %d: at the floor the budget permits "+
+				"every pod to go at once, which is the outage the PDB exists to prevent",
 				*spec.MaxUnavailable, replicas)
 		}
 
@@ -425,10 +485,77 @@ func TestThePDBAllowsADrainToFinishAndStillKeepsAPodUp(t *testing.T) {
 			"the outage the PDB exists to prevent", *spec.MinAvailable)
 	}
 	if *spec.MinAvailable >= replicas {
-		t.Errorf("minAvailable = %d with replicas = %d: the budget can never be satisfied by "+
-			"evicting anything, so `kubectl drain` blocks forever rather than failing. Raising "+
-			"replicas without raising this is fine; raising this to meet replicas is the trap",
+		t.Errorf("minAvailable = %d with minReplicas = %d: scaled all the way down, the budget "+
+			"can never be satisfied by evicting anything, so `kubectl drain` blocks forever "+
+			"rather than failing. Raising minReplicas without raising this is fine; raising "+
+			"this to meet the floor is the trap",
 			*spec.MinAvailable, replicas)
+	}
+}
+
+func TestTheAutoscalerTargetsThisDeployment(t *testing.T) {
+	ref := autoscaler(t).Spec.ScaleTargetRef
+
+	var dep struct {
+		APIVersion string `yaml:"apiVersion"`
+		Kind       string `yaml:"kind"`
+		Metadata   struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+	}
+	manifest(t, "deployment.yaml", &dep)
+
+	// A scaleTargetRef that resolves to nothing is admitted without complaint. The object sits
+	// there reporting ScalingActive=False, and the only place that shows is `kubectl describe`.
+	if ref.Kind != dep.Kind || ref.Name != dep.Metadata.Name || ref.APIVersion != dep.APIVersion {
+		t.Errorf("scaleTargetRef = %s %s/%s, want %s %s/%s: the HPA is admitted whatever it "+
+			"points at, so a name that matches nothing is a silent no-op",
+			ref.APIVersion, ref.Kind, ref.Name,
+			dep.APIVersion, dep.Kind, dep.Metadata.Name)
+	}
+}
+
+func TestTheAutoscalerRangeLeavesRoomToScale(t *testing.T) {
+	spec := autoscaler(t).Spec
+	floor := replicaFloor(t)
+
+	if floor < 1 {
+		t.Errorf("minReplicas = %d: the HPA is permitted to scale the Deployment to nothing",
+			floor)
+	}
+	if spec.MaxReplicas <= floor {
+		t.Errorf("maxReplicas = %d with minReplicas = %d: the range holds one value, so the "+
+			"object costs a controller loop and buys no elasticity",
+			spec.MaxReplicas, floor)
+	}
+}
+
+// A Resource metric is computed against the sum of the pod's container requests. Without a
+// request for that resource the HPA has no denominator: it reports the metric as <unknown>,
+// sets ScalingActive=False, and never scales at all — in either direction.
+func TestEveryAutoscalerMetricHasARequestToMeasureAgainst(t *testing.T) {
+	metrics := autoscaler(t).Spec.Metrics
+	if len(metrics) == 0 {
+		t.Fatal("hpa.yaml declares no metrics: with nothing to measure the controller holds " +
+			"the replica count where it found it")
+	}
+
+	container := podSpec(t).Spec.Template.Spec.Containers[0]
+	for _, m := range metrics {
+		if m.Type != "Resource" {
+			continue
+		}
+		if _, ok := container.Resources.Requests[m.Resource.Name]; !ok {
+			t.Errorf("the HPA scales on %q but container %q requests none: utilization is a "+
+				"percentage of the request, so with no request there is no percentage and the "+
+				"metric reads <unknown> forever",
+				m.Resource.Name, container.Name)
+		}
+		if m.Resource.Target.Type == "Utilization" && m.Resource.Target.AverageUtilization <= 0 {
+			t.Errorf("averageUtilization = %d for %q: a target at or below zero is met by an "+
+				"idle pod, so the HPA scales out to maxReplicas and stays there",
+				m.Resource.Target.AverageUtilization, m.Resource.Name)
+		}
 	}
 }
 
