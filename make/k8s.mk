@@ -1,4 +1,4 @@
-.PHONY: manifests cluster-up ingress-install cluster-down
+.PHONY: manifests cluster-up metrics-install ingress-install cluster-down
 
 KUBERNETES_VERSION := 1.36.1
 KUBECONFORM_CACHE := $(HOME)/.cache/kubeconform
