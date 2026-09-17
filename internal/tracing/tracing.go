@@ -43,6 +43,10 @@ func Setup(
 		),
 	}
 
+	if rec != nil {
+		opts = append(opts, sdktrace.WithSpanProcessor(countingProcessor{rec: rec}))
+	}
+
 	if Exporting(cfg) {
 		exp, err := otlptracehttp.New(ctx,
 			otlptracehttp.WithEndpointURL(cfg.Endpoint),

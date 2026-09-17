@@ -90,12 +90,18 @@ func TestAnUnsetEndpointExportsNothingEvenForASampledParent(t *testing.T) {
 	flushCtx, cancel := context.WithTimeout(context.Background(), flushBudget)
 	defer cancel()
 	if err := shutdown(flushCtx); err != nil {
-		t.Fatalf("shutdown without an endpoint = %v, want nil: a provider with no span processor "+
-			"has nothing to flush, and app.New treats a closer error as a failed shutdown", err)
+		t.Fatalf("shutdown without an endpoint = %v, want nil: the only processor registered "+
+			"here is the counting one, which has no batch to flush, and app.New treats a "+
+			"closer error as a failed shutdown", err)
 	}
 
 	if calls, spans, _ := rec.read(); calls != 0 || spans != 0 {
 		t.Errorf("the exporter ran %d times over %d spans with no endpoint configured: an OTLP "+
 			"client was built anyway, aimed at whatever an empty URL resolves to", calls, spans)
+	}
+	if got := rec.readRecorded(); got != 1 {
+		t.Errorf("recorded spans = %d with no endpoint, want 1: this is the configuration the "+
+			"counter exists for — the service records a span handed to it and ships nothing, "+
+			"so recorded above exported is the gap where its work belongs in the trace", got)
 	}
 }

@@ -225,10 +225,17 @@ func TestRateLimitLogsOncePerOutageNotOncePerRequest(t *testing.T) {
 		getThings(t, engine)
 	}
 
-	if warnings := messagesOf(logs, slog.LevelWarn); len(warnings) != 1 {
-		t.Errorf("%d warnings for 5 failed requests: %v\nat any real rate this buries every "+
+	warnings := messagesOf(logs, slog.LevelWarn)
+	if len(warnings) != 1 {
+		t.Fatalf("%d warnings for 5 failed requests: %v\nat any real rate this buries every "+
 			"other line in the log, exactly when the log is being read",
 			len(warnings), warnings)
+	}
+	// The message names the mode, and the two modes produce opposite traffic from the same
+	// outage. Nobody greps for a word that is not there, so the text is asserted, not just
+	// the count.
+	if warnings[0] != "rate limiter unavailable, failing open" {
+		t.Errorf("warning = %q, want %q", warnings[0], "rate limiter unavailable, failing open")
 	}
 }
 

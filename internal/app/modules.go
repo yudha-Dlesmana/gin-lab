@@ -62,8 +62,9 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 				Burst:  cfg.RateLimit.Burst,
 				Period: time.Second,
 			},
-			Key:      middleware.SubjectOnly(cfg.App.Name),
-			Recorder: metricSvc,
+			Key:        middleware.SubjectOnly(cfg.App.Name),
+			Recorder:   metricSvc,
+			FailClosed: cfg.RateLimit.FailMode == config.FailModeClosed,
 		}
 	}
 	metricSvc.SetFeatureEnabled(metrics.FeatureRedis, c.redis != nil)

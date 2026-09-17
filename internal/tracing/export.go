@@ -8,6 +8,7 @@ import (
 
 type Recorder interface {
 	TraceExport(span int, err error)
+	TraceRecorded(spans int)
 }
 
 type measuredExporter struct {

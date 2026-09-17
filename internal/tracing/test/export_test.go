@@ -11,11 +11,15 @@ import (
 	. "gin-boilerplate/internal/tracing"
 )
 
+// exportRecorder counts both ends of the pipeline. TraceRecorded runs on the goroutine that
+// ends the span, TraceExport on the batch processor's own goroutine, so the mutex guards a
+// genuine race rather than a theoretical one.
 type exportRecorder struct {
-	mu     sync.Mutex
-	calls  int
-	spans  int
-	failed int
+	mu       sync.Mutex
+	calls    int
+	spans    int
+	failed   int
+	recorded int
 }
 
 func (r *exportRecorder) TraceExport(spans int, err error) {
@@ -29,11 +33,25 @@ func (r *exportRecorder) TraceExport(spans int, err error) {
 	}
 }
 
+func (r *exportRecorder) TraceRecorded(spans int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.recorded += spans
+}
+
 func (r *exportRecorder) read() (calls, spans, failed int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	return r.calls, r.spans, r.failed
+}
+
+func (r *exportRecorder) readRecorded() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.recorded
 }
 
 func rejectingCollector(t *testing.T) *httptest.Server {

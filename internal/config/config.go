@@ -18,6 +18,11 @@ import (
 	ut "github.com/go-playground/universal-translator"
 )
 
+const (
+	FailModeOpen   = "open"
+	FailModeClosed = "closed"
+)
+
 type Config struct {
 	App       AppConfig
 	Startup   StartupConfig
@@ -82,9 +87,10 @@ type AuthConfig struct {
 	Algorithms []string `mapstructure:"AUTH_ALGORITHMS" validate:"requiredifon=AUTH_ENABLED,excludedunlesson=AUTH_ENABLED,omitempty,dive,oneof=RS256 RS384 RS512 ES256 ES384 ES512"`
 }
 type RateLimitConfig struct {
-	Enabled bool `mapstructure:"RATELIMIT_ENABLED"`
-	RPS     int  `mapstructure:"RATELIMIT_RPS" validate:"requiredifon=RATELIMIT_ENABLED,excludedunlesson=RATELIMIT_ENABLED,omitempty,gte=1"`
-	Burst   int  `mapstructure:"RATELIMIT_BURST" validate:"requiredifon=RATELIMIT_ENABLED,excludedunlesson=RATELIMIT_ENABLED,omitempty,gte=1"`
+	Enabled  bool   `mapstructure:"RATELIMIT_ENABLED"`
+	RPS      int    `mapstructure:"RATELIMIT_RPS" validate:"requiredifon=RATELIMIT_ENABLED,excludedunlesson=RATELIMIT_ENABLED,omitempty,gte=1"`
+	Burst    int    `mapstructure:"RATELIMIT_BURST" validate:"requiredifon=RATELIMIT_ENABLED,excludedunlesson=RATELIMIT_ENABLED,omitempty,gte=1"`
+	FailMode string `mapstructure:"RATELIMIT_FAIL_MODE" validate:"requiredifon=RATELIMIT_ENABLED,excludedunlesson=RATELIMIT_ENABLED,omitempty,oneof=open closed"`
 }
 
 type Secret string
@@ -368,9 +374,10 @@ func Load(version string) (Config, error) {
 			Algorithms: vi.GetStringSlice("AUTH_ALGORITHMS"),
 		},
 		RateLimit: RateLimitConfig{
-			Enabled: vi.GetBool("RATELIMIT_ENABLED"),
-			RPS:     vi.GetInt("RATELIMIT_RPS"),
-			Burst:   vi.GetInt("RATELIMIT_BURST"),
+			Enabled:  vi.GetBool("RATELIMIT_ENABLED"),
+			RPS:      vi.GetInt("RATELIMIT_RPS"),
+			Burst:    vi.GetInt("RATELIMIT_BURST"),
+			FailMode: vi.GetString("RATELIMIT_FAIL_MODE"),
 		},
 		Postgres: PostgresConfig{
 			Host:                  vi.GetString("POSTGRES_HOST"),

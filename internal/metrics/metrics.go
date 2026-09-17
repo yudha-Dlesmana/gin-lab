@@ -8,15 +8,16 @@ import (
 const unmatched = "unmatched"
 
 type Metrics struct {
-	registry    *prometheus.Registry
-	duration    *prometheus.HistogramVec
-	inFlight    prometheus.Gauge
-	rlDecisions *prometheus.CounterVec
-	rlDegraded  prometheus.Gauge
-	traceSpans  *prometheus.CounterVec
-	features    *prometheus.GaugeVec
-	published   *prometheus.CounterVec
-	consumed    *prometheus.CounterVec
+	registry      *prometheus.Registry
+	duration      *prometheus.HistogramVec
+	inFlight      prometheus.Gauge
+	rlDecisions   *prometheus.CounterVec
+	rlDegraded    prometheus.Gauge
+	traceSpans    *prometheus.CounterVec
+	traceRecorded prometheus.Counter
+	features      *prometheus.GaugeVec
+	published     *prometheus.CounterVec
+	consumed      *prometheus.CounterVec
 }
 
 func New() *Metrics {
@@ -52,6 +53,10 @@ func New() *Metrics {
 			},
 			[]string{"result"},
 		),
+		traceRecorded: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "tracing_span_recorded_total",
+			Help: "Spans the SDK finished recording, before the exporter.",
+		}),
 		features: prometheus.NewGaugeVec(
 			prometheus.GaugeOpts{
 				Name: "app_feature_enabled",
@@ -83,6 +88,7 @@ func New() *Metrics {
 		m.rlDegraded,
 		m.features,
 		m.traceSpans,
+		m.traceRecorded,
 		m.published,
 		m.consumed,
 	)

@@ -41,11 +41,12 @@ type Limiter interface {
 type KeyFunc func(c *gin.Context) string
 
 type RateLimitOptions struct {
-	Limiter  Limiter
-	Limit    redis_rate.Limit
-	PerRoute map[string]RouteLimit
-	Key      KeyFunc
-	Recorder Recorder
+	Limiter    Limiter
+	Limit      redis_rate.Limit
+	PerRoute   map[string]RouteLimit
+	Key        KeyFunc
+	Recorder   Recorder
+	FailClosed bool
 }
 
 type RouteLimit struct {
@@ -105,8 +106,17 @@ func RateLimit(o RateLimitOptions) gin.HandlerFunc {
 			rec.RateLimitDecision(resultError)
 			if !degraded.Swap(true) {
 				rec.RateLimitDegraded(true)
-				slog.WarnContext(ctx, "rate limiter unavailable, failing open",
+				mode := "failing open"
+				if o.FailClosed {
+					mode = "failing closed"
+				}
+				slog.WarnContext(ctx, "rate limiter unavailable, "+mode,
 					slog.String("error", err.Error()))
+			}
+			if o.FailClosed {
+				response.Error(c, apperror.Unavailable("rate limiter unavaibale", err))
+
+				return
 			}
 			c.Next()
 
