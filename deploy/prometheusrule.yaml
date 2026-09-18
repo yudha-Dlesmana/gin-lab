@@ -54,7 +54,7 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "{{ $labels.pod }} is failing open; Redis unreachable"
+            summary: "{{ $labels.pod }} cannot reach Redis; RATELIMIT_FAIL_MODE decides whether requests pass unlimited or are rejected with 503"
 
         - alert: RateLimitNotCounting
           expr: |
@@ -93,6 +93,19 @@ spec:
             severity: warning
           annotations:
             summary: "{{ $labels.pod }} cannot deliver spans to the collector"
+        - alert: TracingSpansDropped
+          expr: |
+            (
+              sum by (pod) (rate(tracing_span_recorded_total[10m]))
+                - sum by (pod) (rate(tracing_spans_exported_total[10m]))
+            )
+            / sum by (pod) (rate(tracing_span_recorded_total[10m])) > 0.01
+              and on(pod) app_feature_enabled{feature="tracing"} == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} records spans the batch processor never hands to the exporter; its queue is overflowing"
 
     - name: gin-boilerplate.messaging
       rules:

@@ -70,3 +70,45 @@ jobs:
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=min
+  cluster:
+    runs-on: ubuntu-latest
+    timeout-minuts: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-kubectl@v5
+        with:
+          go-version-file: go mod
+      - uses: azure/setup-kubectl@v5
+        with:
+          version: v1.36.1
+
+      - name: Install kind
+        run: |
+          go install sigs.k8s.io/kind@v0.32.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Create the cluster
+        run: |
+          make cluster-up
+
+      - name: Build the image and load it into the cluster
+        run: |
+          make image-load
+
+      - name: Start the local depedencies
+        run: |
+          make local-up
+
+      - name: Apply the manidests and reach the service
+        run: |
+          make deploy-check
+
+      - name: Dump the cluster state
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl describe deploy/gin-boilerplate
+          kubectl logs deploy/gin-boilerplate -c migrate --tail=50 || true
+          kubectl logs deploy/gin-boilerplate -c server --tail=50 || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40
+
