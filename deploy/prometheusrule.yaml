@@ -17,7 +17,7 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "{{ $labels.pod }} answers more then 5% of its requests with a 5xx"
+            summary: "{{ $labels.pod }} answers more than 5% of its requests with a 5xx"
 
         - alert: HTTPLatencyHigh
           expr: |
