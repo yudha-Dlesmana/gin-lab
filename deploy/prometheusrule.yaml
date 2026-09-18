@@ -6,6 +6,29 @@ metadata:
     app: gin-boilerplate
 spec:
   groups:
+    - name: gin-boilerplate.http
+      rules:
+        - alert: HTTPErrorRateHigh
+          expr: |
+            sum by (pod) (rate(http_request_duration_seconds_count{status=~"5.."}[5m]))
+              / sum by (pod) (rate(http_request_duration_seconds_count[5m])) > 0.05
+              and on(pod) sum by (pod) (rate(http_request_duration_seconds_count[5m])) > 0.1
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }} answers more then 5% of its requests with a 5xx"
+
+        - alert: HTTPLatencyHigh
+          expr: |
+            histogram_quantile(0.99, sum by (pod, le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+              and on(pod) sum by (pod) (rate(http_request_duration_seconds_count[5m])) > 0.1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }} takes longer than 1s for its slowest 1% of requests"
+
     - name: gin-boilerplate.features
       rules:
         - alert: AuthDisabled
