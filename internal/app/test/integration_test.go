@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/wait"
 
 	. "gin-boilerplate/internal/app"
 	"gin-boilerplate/internal/config"
@@ -45,6 +46,14 @@ type endpoints struct {
 }
 
 var live config.Config
+
+// rabbitReady replaces the module's own wait, which caps the broker's boot at 60 seconds. On a
+// laptop with the other containers starting beside it, the Erlang VM alone can use most of that:
+// one run hit the cap at 61 seconds with the ra systems still initialising. The log line waited
+// for is unchanged; only the deadline moves. WithWaitStrategy would not do — it wraps the strategy
+// in a ForAll with its own 60-second deadline, so both limits have to be raised together.
+var rabbitReady = testcontainers.WithWaitStrategyAndDeadline(3*time.Minute,
+	wait.ForLog(".*Server startup complete.*").AsRegexp().WithStartupTimeout(3*time.Minute))
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
@@ -102,6 +111,7 @@ func startDependencies(ctx context.Context) (config.Config, func(), error) {
 	rb, err := tcrabbitmq.Run(ctx, "rabbitmq:4.1-alpine",
 		tcrabbitmq.WithAdminUsername(brokerUser),
 		tcrabbitmq.WithAdminPassword(brokerPass),
+		rabbitReady,
 	)
 	if err != nil {
 		return fail(fmt.Errorf("rabbitmq: %w", err))

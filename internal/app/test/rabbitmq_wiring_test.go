@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -15,9 +16,18 @@ import (
 	"gin-boilerplate/internal/metrics"
 )
 
+// readinessNames only reads which checks exist, but Ready runs them all to get there. The
+// connections here carry no *sql.DB, so the Postgres check dereferences nil, health.Service
+// recovers the panic and logs it at ERROR with a full stack — correct behaviour, and a line that
+// reads like a crash to anyone scanning a failed CI log for the real cause. The log is discarded
+// for the duration of the helper.
 func readinessNames(t *testing.T, c *Connections) []string {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
+
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	a := NewApp(AppSpec{})
 	mod, err := a.BuildModules(c, config.Config{}, metrics.New())

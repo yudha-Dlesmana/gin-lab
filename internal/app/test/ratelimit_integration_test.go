@@ -43,6 +43,26 @@ func limitedConfig(t *testing.T, rps, burst int) config.Config {
 	return cfg
 }
 
+// authedConfig turns auth on against a throwaway JWKS. The limiter keys on the JWT subject and
+// nothing else, so a request without a verified token is skipped before Redis is ever asked —
+// every test that expects a 429 has to carry one.
+func authedConfig(t *testing.T, rps, burst int) (config.Config, *rsa.PrivateKey) {
+	t.Helper()
+
+	jwks, key := startJWKS(t)
+
+	cfg := limitedConfig(t, rps, burst)
+	cfg.Auth = config.AuthConfig{
+		Enabled:    true,
+		JWKSURL:    jwks,
+		Issuer:     testIssuer,
+		Audience:   testAud,
+		Algorithms: []string{"RS256"},
+	}
+
+	return cfg, key
+}
+
 func newApp(t *testing.T, cfg config.Config) http.Handler {
 	t.Helper()
 
@@ -73,11 +93,13 @@ func hit(h http.Handler, token, remoteAddr string) int {
 func TestTheConfiguredLimitIsEnforcedByRedis(t *testing.T) {
 	const burst = 5
 
-	h := newApp(t, limitedConfig(t, 5, burst))
+	cfg, key := authedConfig(t, 5, burst)
+	h := newApp(t, cfg)
+	raw := token(t, key, "user-burst")
 
 	var allowed, limited int
 	for range 40 {
-		if hit(h, "", "") == http.StatusTooManyRequests {
+		if hit(h, raw, "") == http.StatusTooManyRequests {
 			limited++
 
 			continue
@@ -96,12 +118,16 @@ func TestTheConfiguredLimitIsEnforcedByRedis(t *testing.T) {
 }
 
 func TestThe429CarriesTheEnvelopeAndARetryAfter(t *testing.T) {
-	h := newApp(t, limitedConfig(t, 1, 1))
+	cfg, key := authedConfig(t, 1, 1)
+	h := newApp(t, cfg)
+	raw := token(t, key, "user-envelope")
 
 	var rec *httptest.ResponseRecorder
 	for range 10 {
 		rec = httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, probePath, nil))
+		req := httptest.NewRequest(http.MethodGet, probePath, nil)
+		req.Header.Set("Authorization", "Bearer "+raw)
+		h.ServeHTTP(rec, req)
 		if rec.Code == http.StatusTooManyRequests {
 			break
 		}
@@ -132,17 +158,23 @@ func TestThe429CarriesTheEnvelopeAndARetryAfter(t *testing.T) {
 	}
 }
 
-func TestTwoSubjectsDoNotShareOneBudget(t *testing.T) {
-	jwks, key := startJWKS(t)
+// The other half of keying on the subject: an anonymous caller is not limited here at all. Per-IP
+// limiting belongs to the ingress, and a limiter that fell back to the address would hand every
+// client behind one NAT a single shared budget.
+func TestAnAnonymousCallerIsNeverLimitedHere(t *testing.T) {
+	h := newApp(t, limitedConfig(t, 1, 1))
 
-	cfg := limitedConfig(t, 2, 2)
-	cfg.Auth = config.AuthConfig{
-		Enabled:    true,
-		JWKSURL:    jwks,
-		Issuer:     testIssuer,
-		Audience:   testAud,
-		Algorithms: []string{"RS256"},
+	for i := range 20 {
+		if got := hit(h, "", ""); got == http.StatusTooManyRequests {
+			t.Fatalf("request %d without a subject was refused at 1 rps: the limiter keyed an "+
+				"anonymous caller on something, and the only thing left to key on is the address",
+				i+1)
+		}
 	}
+}
+
+func TestTwoSubjectsDoNotShareOneBudget(t *testing.T) {
+	cfg, key := authedConfig(t, 2, 2)
 	h := newApp(t, cfg)
 
 	first := token(t, key, "user-1")
@@ -167,16 +199,7 @@ func TestTwoSubjectsDoNotShareOneBudget(t *testing.T) {
 }
 
 func TestOneSubjectSharesOneBudgetAcrossConnections(t *testing.T) {
-	jwks, key := startJWKS(t)
-
-	cfg := limitedConfig(t, 2, 2)
-	cfg.Auth = config.AuthConfig{
-		Enabled:    true,
-		JWKSURL:    jwks,
-		Issuer:     testIssuer,
-		Audience:   testAud,
-		Algorithms: []string{"RS256"},
-	}
+	cfg, key := authedConfig(t, 2, 2)
 	h := newApp(t, cfg)
 
 	raw := token(t, key, "user-3")
