@@ -72,7 +72,7 @@ jobs:
           cache-to: type=gha,mode=min
   cluster:
     runs-on: ubuntu-latest
-    timeout-minuts: 25
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-kubectl@v5
