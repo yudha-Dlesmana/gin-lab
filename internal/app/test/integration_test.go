@@ -99,7 +99,11 @@ func startDependencies(ctx context.Context) (config.Config, func(), error) {
 	}
 	terminators = append(terminators, terminate(rd))
 
-	mn, err := tcminio.Run(ctx, "minio/minio:latest",
+	// Quay, not Docker Hub: an anonymous pull of minio/minio answers 401, so a runner with an
+	// empty image cache fails here before a single test runs. A machine that pulled the image
+	// before MinIO stopped serving it from Docker Hub keeps passing from its local copy, which
+	// is how this stayed green on a laptop and red in CI.
+	mn, err := tcminio.Run(ctx, "quay.io/minio/minio:latest",
 		tcminio.WithUsername(minioKey),
 		tcminio.WithPassword(minioSec),
 	)
