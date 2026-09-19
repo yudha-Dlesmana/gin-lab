@@ -1,0 +1,24 @@
+providers:
+  kubernetesGateway:
+    enabled: true
+  kubernetesIngress:
+    enabled: false
+ingressClass:
+  enabled: false
+gateway:
+  listeners:
+    web:
+      namespacePolicy:
+        from: All
+ports:
+  web:
+    hostPort: 80
+service:
+  spec:
+    type: ClusterIP
+nodeSelector:
+  ingress-ready: "true"
+updateStrategy:
+  rollingUpdate:
+    maxUnavailable: 1
+    maxSurge: 0

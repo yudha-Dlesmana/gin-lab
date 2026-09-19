@@ -1,0 +1,40 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: gin-boilerplate-ratelimit
+spec:
+  rateLimit:
+    average: 50
+    period: 1s
+    burst: 150
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: gin-boilerplate-inflight
+spec:
+  inFlightReq:
+    amount: 20
+    sourceCriterion:
+      ipStrategy: {}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gin-boilerplate
+spec:
+  parentRefs:
+    - name: traefik-gateway
+      namespace: traefik
+      sectionName: web
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      filters:
+        - type: ExtensionRef
+          extensionRef: { group: traefik.io, kind: Middleware, name: gin-boilerplate-inflight }
+        - type: ExtensionRef
+          extensionRef: { group: traefik.io, kind: Middleware, name: gin-boilerplate-ratelimit}
+      backendRefs:
+        - name: gin-boilerplate
+          port: 4041
