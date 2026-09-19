@@ -41,11 +41,6 @@ spec:
               containerPort: 4318
             - name: ui
               containerPort: 16686
-          env:
-            - name: COLLECTOR_OTLP_ENABLED
-              value: "true"
-            - name: MEMORY_MAX_TRACES
-              value: "10000"
           readinessProbe:
             httpGet:
               path: /

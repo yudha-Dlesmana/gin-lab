@@ -319,7 +319,11 @@ func (r *republisher) Republish(ctx context.Context, exchange, routingKey string
 	return r.err
 }
 
-func retryingConsumer(t *testing.T, handler Handler, timeout time.Duration, maxAttempts int, rep *republisher) (*Consumer, *consumeResults) {
+// unitMaxAttempts is the one budget every unit case runs under. Three is the smallest number that
+// has a first attempt, a middle one, and a last one, which is every branch the consumer takes.
+const unitMaxAttempts = 3
+
+func retryingConsumer(t *testing.T, handler Handler, timeout time.Duration, rep *republisher) (*Consumer, *consumeResults) {
 	t.Helper()
 
 	rec := &consumeResults{}
@@ -332,7 +336,7 @@ func retryingConsumer(t *testing.T, handler Handler, timeout time.Duration, maxA
 		Recorder:       rec,
 		Republisher:    rep,
 		RetryExchange:  retryExchange,
-		MaxAttempt:     maxAttempts,
+		MaxAttempt:     unitMaxAttempts,
 		RetryDelay:     1500 * time.Millisecond,
 	}), rec
 }
@@ -343,7 +347,7 @@ func failing(err error) Handler {
 
 func TestAFailureWithAttemptsLeftIsRepublishedThenAcknowledged(t *testing.T) {
 	rep := &republisher{}
-	c, rec := retryingConsumer(t, failing(errors.New("db unavailable")), time.Second, 3, rep)
+	c, rec := retryingConsumer(t, failing(errors.New("db unavailable")), time.Second, rep)
 
 	acks := &acknowledgements{}
 	headers := amqp.Table{"traceparent": "00-abc-def-01", "X-Request-Id": "req-1"}
@@ -394,7 +398,7 @@ func TestAFailureWithAttemptsLeftIsRepublishedThenAcknowledged(t *testing.T) {
 
 func TestADeliveryWithoutHeadersCanStillBeRetried(t *testing.T) {
 	rep := &republisher{}
-	c, rec := retryingConsumer(t, failing(errors.New("boom")), time.Second, 3, rep)
+	c, rec := retryingConsumer(t, failing(errors.New("boom")), time.Second, rep)
 
 	c.Handle(context.Background(), delivery(&acknowledgements{}, "order.created", nil))
 
@@ -407,7 +411,7 @@ func TestADeliveryWithoutHeadersCanStillBeRetried(t *testing.T) {
 
 func TestTheLastAttemptIsDeadLettered(t *testing.T) {
 	rep := &republisher{}
-	c, rec := retryingConsumer(t, failing(errors.New("boom")), time.Second, 3, rep)
+	c, rec := retryingConsumer(t, failing(errors.New("boom")), time.Second, rep)
 
 	acks := &acknowledgements{}
 	c.Handle(context.Background(), delivery(acks, "order.created", amqp.Table{AttemptHeader: int32(3)}))
@@ -428,7 +432,7 @@ func TestAPermanentErrorSkipsTheRetries(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			rep := &republisher{}
-			c, rec := retryingConsumer(t, failing(err), time.Second, 3, rep)
+			c, rec := retryingConsumer(t, failing(err), time.Second, rep)
 
 			acks := &acknowledgements{}
 			c.Handle(context.Background(), delivery(acks, "order.created", nil))
@@ -446,7 +450,7 @@ func TestAPermanentErrorSkipsTheRetries(t *testing.T) {
 
 func TestAFailedRepublishDeadLettersInsteadOfLosingTheMessage(t *testing.T) {
 	rep := &republisher{err: errors.New("channel closed")}
-	c, rec := retryingConsumer(t, failing(errors.New("boom")), time.Second, 3, rep)
+	c, rec := retryingConsumer(t, failing(errors.New("boom")), time.Second, rep)
 
 	acks := &acknowledgements{}
 	c.Handle(context.Background(), delivery(acks, "order.created", nil))
@@ -467,7 +471,7 @@ func TestAHandlerThatTimedOutIsStillRetried(t *testing.T) {
 		<-ctx.Done()
 
 		return ctx.Err()
-	}, 20*time.Millisecond, 3, rep)
+	}, 20*time.Millisecond, rep)
 
 	c.Handle(context.Background(), delivery(&acknowledgements{}, "order.created", nil))
 
@@ -495,7 +499,7 @@ func TestTheHandlerSeesWhichAttemptThisIs(t *testing.T) {
 				got = m.Attempt
 
 				return nil
-			}, time.Second, 3, &republisher{})
+			}, time.Second, &republisher{})
 
 			c.Handle(context.Background(), delivery(&acknowledgements{}, "order.created", tc.headers))
 

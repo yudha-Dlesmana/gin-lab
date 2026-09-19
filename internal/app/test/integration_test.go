@@ -99,10 +99,11 @@ func startDependencies(ctx context.Context) (config.Config, func(), error) {
 	}
 	terminators = append(terminators, terminate(rd))
 
-	// Quay, not Docker Hub: an anonymous pull of minio/minio answers 401, so a runner with an
-	// empty image cache fails here before a single test runs. A machine that pulled the image
-	// before MinIO stopped serving it from Docker Hub keeps passing from its local copy, which
-	// is how this stayed green on a laptop and red in CI.
+	// Not minio/minio: Docker Hub answers an anonymous pull with 401, and the quay.io copy froze
+	// at RELEASE.2025-09-07 when the upstream repository was archived. A laptop that pulled the
+	// old image passes from its cache while an empty CI runner fails here before any test runs.
+	// pgsty/minio is a maintained fork that keeps the same env, command, and health path, so
+	// tcminio drives it unchanged; the tag is pinned because the fork publishes monthly.
 	mn, err := tcminio.Run(ctx, "pgsty/minio:RELEASE.2026-08-04T00-00-00Z",
 		tcminio.WithUsername(minioKey),
 		tcminio.WithPassword(minioSec),
