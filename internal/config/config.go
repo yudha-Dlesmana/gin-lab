@@ -133,6 +133,8 @@ type RabbitConfig struct {
 	Queue              string        `mapstructure:"RABBITMQ_QUEUE" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED"`
 	Prefetch           int           `mapstructure:"RABBITMQ_PREFETCH" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,gte=1,lte=1000"`
 	PublishTimeout     time.Duration `mapstructure:"RABBITMQ_PUBLISH_TIMEOUT" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,gtedur=100ms"`
+	MaxAttempts        int           `mapstructure:"RABBITMQ_MAX_ATTEMPTS" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,gte=1,lte=10"`
+	RetryDelay         time.Duration `mapstructure:"RABBITMQ_RETRY_DELAY" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,gtedur=100ms,ltedur=15m"`
 	ReconnectBaseDelay time.Duration `mapstructure:"RABBITMQ_RECONNECT_BASE_DELAY" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,gtedur=100ms"`
 	ReconnectMaxDelay  time.Duration `mapstructure:"RABBITMQ_RECONNECT_MAX_DELAY" validate:"requiredifon=RABBITMQ_ENABLED,excludedunlesson=RABBITMQ_ENABLED,omitempty,gtefield=ReconnectBaseDelay"`
 }
