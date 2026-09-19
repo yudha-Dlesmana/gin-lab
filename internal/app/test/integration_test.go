@@ -103,7 +103,7 @@ func startDependencies(ctx context.Context) (config.Config, func(), error) {
 	// empty image cache fails here before a single test runs. A machine that pulled the image
 	// before MinIO stopped serving it from Docker Hub keeps passing from its local copy, which
 	// is how this stayed green on a laptop and red in CI.
-	mn, err := tcminio.Run(ctx, "quay.io/minio/minio:latest",
+	mn, err := tcminio.Run(ctx, "pgsty/minio:RELEASE.2026-08-04T00-00-00Z",
 		tcminio.WithUsername(minioKey),
 		tcminio.WithPassword(minioSec),
 	)
