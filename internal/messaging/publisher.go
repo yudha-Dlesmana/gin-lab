@@ -63,17 +63,7 @@ func (p *Publisher) Publish(ctx context.Context, routingKey string, body any) er
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	ch, returns, err := p.channel()
-	if err != nil {
-		p.rec.Published(ResultFailed)
-
-		return err
-	}
-
-	msg := amqp.Publishing{
+	result, err := p.send(ctx, p.exchange, routingKey, amqp.Publishing{
 		Headers:      inject(ctx, amqp.Table{}),
 		ContentType:  "application/json",
 		DeliveryMode: amqp.Persistent,
@@ -81,36 +71,53 @@ func (p *Publisher) Publish(ctx context.Context, routingKey string, body any) er
 		Timestamp:    time.Now().UTC(),
 		Type:         routingKey,
 		Body:         payload,
+	})
+
+	p.rec.Published(result)
+
+	return err
+}
+
+func (p *Publisher) Republish(ctx context.Context, exchange, routingKey string, msg amqp.Publishing) error {
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
+
+	_, err := p.send(ctx, exchange, routingKey, msg)
+
+	return err
+}
+
+func (p *Publisher) send(ctx context.Context, exchange, routingKey string, msg amqp.Publishing) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	ch, returns, err := p.channel()
+	if err != nil {
+		return ResultFailed, err
 	}
 
-	confirm, err := ch.PublishWithDeferredConfirmWithContext(ctx, p.exchange, routingKey, true, false, msg)
+	confirm, err := ch.PublishWithDeferredConfirmWithContext(ctx, exchange, routingKey, true, false, msg)
 	if err != nil {
 		p.discard()
-		p.rec.Published(ResultFailed)
 
-		return fmt.Errorf("await confirm for %s: %w", routingKey, err)
+		return ResultFailed, fmt.Errorf("await confirm for %s: %w", routingKey, err)
 	}
 	acked, err := confirm.WaitContext(ctx)
 	if err != nil {
 		p.discard()
-		p.rec.Published(ResultFailed)
 
-		return fmt.Errorf("await confirm for %s: %w", routingKey, err)
+		return ResultFailed, fmt.Errorf("await confirm for %s: %w", routingKey, err)
 	}
 	if !acked {
-		p.rec.Published(ResultNacked)
-
-		return fmt.Errorf("%w: %s", ErrUnroutable, routingKey)
+		return ResultNacked, fmt.Errorf("%w: %s", ErrNacked, routingKey)
 	}
 	select {
 	case <-returns:
-		p.rec.Published(ResultUnroutable)
-		return fmt.Errorf("%w: %s", ErrUnroutable, routingKey)
+		return ResultUnroutable, fmt.Errorf("%w: %s", ErrUnroutable, routingKey)
 	default:
 	}
-	p.rec.Published(ResultPublished)
 
-	return nil
+	return ResultPublished, nil
 }
 
 func (p *Publisher) channel() (*amqp.Channel, <-chan amqp.Return, error) {
