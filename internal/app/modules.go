@@ -86,13 +86,18 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 		a.closers = append(a.closers, publisher.Close)
 
 		if registered := messageHandlers(); len(registered) > 0 {
+			retryExchange, _ := messaging.RetryName(cfg.RabbitMQ)
 			consumer = messaging.NewConsumer(messaging.ConsumerOptions{
-				Conn:     c.rabbit,
-				Queue:    cfg.RabbitMQ.Queue,
-				Tag:      cfg.App.Name,
-				Prefetch: cfg.RabbitMQ.Prefetch,
-				Handlers: registered,
-				Recorder: metricSvc,
+				Conn:          c.rabbit,
+				Queue:         cfg.RabbitMQ.Queue,
+				Tag:           cfg.App.Name,
+				Prefetch:      cfg.RabbitMQ.Prefetch,
+				Handlers:      registered,
+				Recorder:      metricSvc,
+				Republisher:   publisher,
+				RetryExchange: retryExchange,
+				MaxAttempt:    cfg.RabbitMQ.MaxAttempts,
+				RetryDelay:    cfg.RabbitMQ.RetryDelay,
 			})
 		}
 	}

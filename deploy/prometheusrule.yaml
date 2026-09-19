@@ -149,7 +149,7 @@ spec:
             severity: warning
 
         - alert: MessagingDeadLettering
-          expr: sum by (pod) (rate(messaging_consumed_total{result!="handled"}[10m])) > 0
+          expr: sum by (pod) (rate(messaging_consumed_total{result!~"handled|retried"}[10m])) > 0
           for: 15m
           labels:
             severity: warning

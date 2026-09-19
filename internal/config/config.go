@@ -414,6 +414,8 @@ func Load(version string) (Config, error) {
 			Queue:              vi.GetString("RABBITMQ_QUEUE"),
 			Prefetch:           vi.GetInt("RABBITMQ_PREFETCH"),
 			PublishTimeout:     vi.GetDuration("RABBITMQ_PUBLISH_TIMEOUT"),
+			MaxAttempts:        vi.GetInt("RABBITMQ_MAX_ATTEMPTS"),
+			RetryDelay:         vi.GetDuration("RABBITMQ_RETRY_DELAY"),
 			ReconnectBaseDelay: vi.GetDuration("RABBITMQ_RECONNECT_BASE_DELAY"),
 			ReconnectMaxDelay:  vi.GetDuration("RABBITMQ_RECONNECT_MAX_DELAY"),
 		},

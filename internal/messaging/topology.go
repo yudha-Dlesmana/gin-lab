@@ -40,7 +40,7 @@ func Topology(c config.RabbitConfig) func(*amqp.Channel) error {
 		if err := ch.ExchangeDeclare(retryExchange, amqp.ExchangeFanout, true, false, false, false, nil); err != nil {
 			return fmt.Errorf("declare exchange: %s: %w", retryExchange, err)
 		}
-		if _, err := ch.QueueDeclare(retryExchange, true, false, false, false, amqp.Table{
+		if _, err := ch.QueueDeclare(retryQueue, true, false, false, false, amqp.Table{
 			"x-dead-letter-exchange": c.Exchange,
 		}); err != nil {
 			return fmt.Errorf("declare queue %s: %w", retryQueue, err)

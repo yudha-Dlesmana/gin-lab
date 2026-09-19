@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"strconv"
 	"sync"
 	"time"
 
@@ -18,18 +20,29 @@ const (
 	ResultHandled   = "handled"
 	ResultUnhandled = "unhandled"
 	ResultRejected  = "rejected"
+	ResultRetried   = "retried"
+
+	AttemptHeader = "x-retry-attempt"
 
 	defaultHandlerTimeout = 30 * time.Second
 	resubscribeDelay      = time.Second
 )
 
-var errDeliveriesClosed = errors.New("messaging: the broker stopped delivering")
+var (
+	ErrPermanent        = errors.New("messaging: permanent failure")
+	errDeliveriesClosed = errors.New("messaging: the broker stopped delivering")
+)
 
 type Message struct {
 	RoutingKey  string
 	MessageID   string
 	Redelivered bool
+	Attempt     int
 	Body        []byte
+}
+
+type Republisher interface {
+	Republish(ctx context.Context, exchange, routingKey string, msg amqp.Publishing) error
 }
 
 type Handler func(ctx context.Context, m Message) error
@@ -50,6 +63,10 @@ type ConsumerOptions struct {
 	Handlers       map[string]Handler
 	HandlerTimeout time.Duration
 	Recorder       ConsumeRecorder
+	Republisher    Republisher
+	RetryExchange  string
+	MaxAttempt     int
+	RetryDelay     time.Duration
 }
 
 type Consumer struct {
@@ -71,6 +88,9 @@ func NewConsumer(o ConsumerOptions) *Consumer {
 	}
 	if o.Tag == "" {
 		o.Tag = o.Queue
+	}
+	if o.MaxAttempt < 1 || o.Republisher == nil {
+		o.MaxAttempt = 1
 	}
 
 	return &Consumer{
@@ -164,17 +184,12 @@ func (c *Consumer) handle(ctx context.Context, d amqp.Delivery) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, c.opts.HandlerTimeout)
+	handlerCtx, cancel := context.WithTimeout(ctx, c.opts.HandlerTimeout)
 	defer cancel()
 
-	if err := handler(ctx, message(d)); err != nil {
+	if err := handler(handlerCtx, message(d)); err != nil {
 		span.RecordError(err)
-		slog.ErrorContext(ctx, "message handler failed, dead-lettering",
-			slog.String("routing_key", d.RoutingKey),
-			slog.String("message_id", d.MessageId),
-			slog.Bool("redelivered", d.Redelivered),
-			slog.String("error", err.Error()))
-		c.reject(ctx, d, ResultRejected)
+		c.fail(ctx, d, err)
 
 		return
 	}
@@ -186,6 +201,74 @@ func (c *Consumer) handle(ctx context.Context, d amqp.Delivery) {
 	}
 	c.opts.Recorder.Consumed(ResultHandled)
 }
+func (c *Consumer) fail(ctx context.Context, d amqp.Delivery, err error) {
+	attempt := attemptOf(d)
+	permanent := errors.Is(err, ErrPermanent)
+
+	if permanent || attempt >= c.opts.MaxAttempt {
+		slog.ErrorContext(ctx, "message handler failed, dead-lettering",
+			slog.String("routing_key", d.RoutingKey),
+			slog.String("message_id", d.MessageId),
+			slog.Int("attempt", attempt),
+			slog.Bool("permanent", permanent),
+			slog.Bool("redelivered", d.Redelivered),
+			slog.String("error", err.Error()))
+		c.reject(ctx, d, ResultRejected)
+
+		return
+	}
+	if rerr := c.retry(ctx, d, attempt+1); rerr != nil {
+		slog.ErrorContext(ctx, "scheduling a retry failed, dead-lettering",
+			slog.String("routing_key", d.RoutingKey),
+			slog.String("message_id", d.MessageId),
+			slog.Int("attempt", attempt),
+			slog.String("error", err.Error()),
+			slog.String("retry_error", rerr.Error()))
+		c.reject(ctx, d, ResultRejected)
+
+		return
+	}
+
+	slog.WarnContext(ctx, "message handler failed, retrying",
+		slog.String("routing_key", d.RoutingKey),
+		slog.String("message_id", d.MessageId),
+		slog.Int("attempt", attempt),
+		slog.String("retry_in", c.opts.RetryDelay.String()),
+		slog.String("error", err.Error()))
+	if err := d.Ack(false); err != nil {
+		slog.ErrorContext(ctx, "acknowledging a retried message failed",
+			slog.String("routing_key", d.RoutingKey),
+			slog.String("error", err.Error()))
+	}
+	c.opts.Recorder.Consumed(ResultRetried)
+}
+func (c *Consumer) retry(ctx context.Context, d amqp.Delivery, next int) error {
+	headers := make(amqp.Table, len(d.Headers)+1)
+	maps.Copy(headers, d.Headers)
+	headers[AttemptHeader] = int32(next)
+
+	return c.opts.Republisher.Republish(ctx, c.opts.RetryExchange, d.RoutingKey, amqp.Publishing{
+		Headers:         headers,
+		ContentType:     d.ContentType,
+		ContentEncoding: d.ContentEncoding,
+		DeliveryMode:    d.DeliveryMode,
+		Priority:        d.Priority,
+		CorrelationId:   d.CorrelationId,
+		ReplyTo:         d.ReplyTo,
+		Expiration:      strconv.FormatInt(c.opts.RetryDelay.Milliseconds(), 10),
+		MessageId:       d.MessageId,
+		Timestamp:       d.Timestamp,
+		Type:            d.Type,
+		AppId:           d.AppId,
+		Body:            d.Body,
+	})
+}
+func attemptOf(d amqp.Delivery) int {
+	if n, ok := d.Headers[AttemptHeader].(int32); ok && n > 1 {
+		return int(n)
+	}
+	return 1
+}
 func (c *Consumer) reject(ctx context.Context, d amqp.Delivery, result string) {
 	if err := d.Nack(false, false); err != nil {
 		slog.ErrorContext(ctx, "dead-lettering a message failed",
@@ -194,7 +277,6 @@ func (c *Consumer) reject(ctx context.Context, d amqp.Delivery, result string) {
 	}
 	c.opts.Recorder.Consumed(result)
 }
-
 func (c *Consumer) Stop(ctx context.Context) error {
 	c.stopOnce.Do(func() { close(c.stop) })
 
@@ -211,7 +293,6 @@ func (c *Consumer) Stop(ctx context.Context) error {
 		return fmt.Errorf("waiting for the consumer to drain: %w", ctx.Err())
 	}
 }
-
 func (c *Consumer) stopping() bool {
 	select {
 	case <-c.stop:
@@ -220,12 +301,12 @@ func (c *Consumer) stopping() bool {
 		return false
 	}
 }
-
 func message(d amqp.Delivery) Message {
 	return Message{
 		RoutingKey:  d.RoutingKey,
 		MessageID:   d.MessageId,
 		Redelivered: d.Redelivered,
+		Attempt:     attemptOf(d),
 		Body:        d.Body,
 	}
 }

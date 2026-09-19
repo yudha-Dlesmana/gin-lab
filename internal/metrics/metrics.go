@@ -104,7 +104,7 @@ func New() *Metrics {
 	for _, result := range []string{"published", "nacked", "unroutable", "failed"} {
 		m.published.WithLabelValues(result)
 	}
-	for _, result := range []string{"handled", "unhandled", "rejected"} {
+	for _, result := range []string{"handled", "unhandled", "rejected", "retried"} {
 		m.consumed.WithLabelValues(result)
 	}
 
