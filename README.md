@@ -31,7 +31,7 @@ Boilerplate untuk service RESTful di Go. Repositori ini menyediakan infrastruktu
 | `internal/apperror` | error domain: mendefinisikan kode dan constructor, memetakannya ke status HTTP |
 | `internal/infra` | koneksi: mendial Postgres, Redis, MinIO, dan RabbitMQ saat startup |
 | `internal/transaction` | transaksi database: menjalankan closure dalam satu transaksi, membawanya lewat `context.Context` |
-| `internal/messaging` | message broker: redial sendiri, publish dengan confirm, consume ke handler dengan DLQ |
+| `internal/messaging` | message broker: redial sendiri, publish dengan confirm, consume ke handler dengan retry dan DLQ |
 | `internal/auth` | verifikasi token: mengambil JWKS, memverifikasi bearer token, sekaligus menjadi health check `jwks` |
 | `internal/httpclient` | panggilan keluar: me-retry request idempotent, membuka circuit breaker, memetakan kegagalan ke `apperror` |
 | `internal/health` | readiness: memeriksa dependensi secara paralel, melayani endpoint live dan ready, melaporkan draining |
@@ -41,7 +41,7 @@ Boilerplate untuk service RESTful di Go. Repositori ini menyediakan infrastruktu
 | `internal/logging` | setup log: memilih level dan format, memasang logger global, menambahkan request id dan trace id dari context |
 | `migrations` | riwayat skema: file SQL golang-migrate, di-embed ke binary |
 | `docs` | OpenAPI hasil generate: dibangun ulang dari anotasi swag, tidak pernah diedit tangan |
-| `deploy` | manifest Kubernetes: Deployment, Service, Ingress, HPA, PDB, PodMonitor, PrometheusRule; ConfigMap dan Secret disimpan sebagai contoh yang tidak di-track; `deploy/local` berisi config dan dependensi khusus kind |
+| `deploy` | manifest Kubernetes: Deployment, Service, HTTPRoute dan Middleware Traefik, HPA, PDB, PodMonitor, PrometheusRule; ConfigMap dan Secret disimpan sebagai contoh yang tidak di-track; `deploy/local` berisi config dan dependensi khusus kind |
 | `make` | target Makefile: dipecah per topik — go, db, docker, k8s, dev, ci |
 
 Setiap package yang punya test menyimpannya di subfolder `test/` — `docs` satu-satunya pengecualian, karena hasil generate. Lihat [Tata letak test](#tata-letak-test).
@@ -121,11 +121,11 @@ image-stop        # stop the container with SIGTERM and let it drain
 manifests         # validate deploy/ against the Kubernetes schemas
 cluster-up        # create the local kind cluster and install its add-ons
 metrics-install   # install metrics-server into the local cluster and wait for it
-ingress-install   # install ingress-nginx into the local cluster and wait for it
+gateway-install   # install the Gateway API CRDs and Traefik into the local cluster and wait for it
 crds-install      # install the Prometheus Operator CRDs PodMonitor and PrometheusRule need
 image-load        # build the image under the tag deploy/ names and load it into the cluster
 local-up          # apply the local config and dependencies, wait until they are available
-deploy-check      # apply deploy/, wait for the rollout, reach the service through the ingress
+deploy-check      # apply deploy/, wait for the rollout, reach the service through the gateway
 cluster-down      # delete the local kind cluster
 ```
 
@@ -266,7 +266,7 @@ Route publik dideklarasikan oleh modul, bukan oleh router — lihat [Menambah mo
 
 ### Rate limit
 
-Aktif saat `RATELIMIT_ENABLED=true`, yang **mewajibkan `REDIS_ENABLED=true`** — config menolak start kalau Redis mati. Kuota disimpan di Redis (`redis_rate`), dengan kunci JWT subject. Request tanpa subject dicatat sebagai `skipped` dan diteruskan: pembatasan per asal adalah tugas ingress. Setiap response yang diputuskan limiter membawa `RateLimit-Limit`, `RateLimit-Remaining`, dan `RateLimit-Reset`; yang ditolak menambahkan `Retry-After`.
+Aktif saat `RATELIMIT_ENABLED=true`, yang **mewajibkan `REDIS_ENABLED=true`** — config menolak start kalau Redis mati. Kuota disimpan di Redis (`redis_rate`), dengan kunci JWT subject. Request tanpa subject dicatat sebagai `skipped` dan diteruskan: pembatasan per asal adalah tugas gateway ([Deploy](#deploy)). Setiap response yang diputuskan limiter membawa `RateLimit-Limit`, `RateLimit-Remaining`, dan `RateLimit-Reset`; yang ditolak menambahkan `Retry-After`.
 
 Saat pengecekan kuota gagal, `RATELIMIT_FAIL_MODE` yang menentukan: `open` meloloskan request tanpa kuota, `closed` menolaknya sebagai `UNAVAILABLE` (503). Penolakan fail-closed tidak membawa header `RateLimit-*` maupun `Retry-After` — limiter tidak pernah menjawab, jadi semua angka itu akan karangan. Di kedua mode, `ratelimit_degraded` berubah jadi 1 dan limiter mencatat warning sekali per transisi, bukan per request, dengan menyebut mode yang sedang berlaku. Pemulihannya simetris. Request yang context-nya sudah hilang dicatat sebagai `canceled` dan diteruskan tanpa disentuh, di kedua mode.
 
@@ -353,6 +353,14 @@ func messageHandlers() map[string]messaging.Handler {
 
 Kunci map adalah routing key: consumer mencari routing key pesan yang masuk dan menjalankan handler yang ditemukannya. Kunci yang tidak didaftarkan siapa pun di-nack ke DLQ sebagai `unhandled`.
 
+Handler yang mengembalikan error dicoba lagi ([Messaging](#messaging-opsional)), jadi handler harus *idempotent*: pesan yang sama bisa sampai lebih dari sekali. `Message.Attempt` memberi tahu percobaan ke berapa yang sedang berjalan, dimulai dari 1. Error yang tidak akan sembuh dengan menunggu — body yang tidak bisa di-parse, misalnya — dibungkus dengan `messaging.ErrPermanent`, supaya langsung masuk DLQ tanpa menghabiskan jatah percobaan:
+
+```go
+if err := json.Unmarshal(m.Body, &in); err != nil {
+	return fmt.Errorf("decode user.created: %w: %w", messaging.ErrPermanent, err)
+}
+```
+
 ---
 
 ## Konfigurasi
@@ -406,6 +414,7 @@ Nilai yang diperiksa terhadap rentang:
 | `OUTBOUND_MAX_ATTEMPTS` | 1–5 |
 | `REDIS_DB` | 0–15 |
 | `RABBITMQ_PREFETCH` | 1–1000 |
+| `RABBITMQ_MAX_ATTEMPTS` | 1–10 |
 | `TRACING_SAMPLE_RATIO` | 0–1 |
 | `HTTP_MAX_HEADER_BYTES` | ≥ 4096 |
 | `HTTP_MAX_BODY_BYTES` | ≥ 1024 |
@@ -417,11 +426,11 @@ Durasi diperiksa terhadap batas bawah:
 | Batas bawah | Variabel |
 | --- | --- |
 | 1s | `HTTP_READ_HEADER_TIMEOUT`, `HTTP_READ_TIMEOUT`, `HTTP_WRITE_TIMEOUT`, `HTTP_HANDLER_TIMEOUT`, `HTTP_IDLE_TIMEOUT`, `STARTUP_TIMEOUT`, `SHUTDOWN_TIMEOUT`, `OUTBOUND_BREAKER_RESET`, `POSTGRES_CONNECTION_MAX_LIFETIME` |
-| 100ms | `OUTBOUND_TIMEOUT`, `RABBITMQ_PUBLISH_TIMEOUT`, `RABBITMQ_RECONNECT_BASE_DELAY` |
+| 100ms | `OUTBOUND_TIMEOUT`, `RABBITMQ_PUBLISH_TIMEOUT`, `RABBITMQ_RECONNECT_BASE_DELAY`, `RABBITMQ_RETRY_DELAY` |
 | 10ms | `OUTBOUND_RETRY_BASE_DELAY`, `REDIS_DIAL_TIMEOUT`, `REDIS_READ_TIMEOUT`, `REDIS_WRITE_TIMEOUT` |
 | 0s | `SHUTDOWN_DRAIN_DELAY` — satu-satunya yang boleh nol |
 
-`RABBITMQ_RECONNECT_MAX_DELAY` tidak punya batas bawah sendiri; ia hanya harus paling sedikit `RABBITMQ_RECONNECT_BASE_DELAY`.
+`RABBITMQ_RECONNECT_MAX_DELAY` tidak punya batas bawah sendiri; ia hanya harus paling sedikit `RABBITMQ_RECONNECT_BASE_DELAY`. `RABBITMQ_RETRY_DELAY` juga punya batas atas, 15m.
 
 Sebagian nilai diperiksa bentuknya, bukan besarnya:
 
@@ -477,11 +486,11 @@ Exporter dibungkus sebuah counter: `tracing_spans_exported_total{result}` memisa
 | `tracing_spans_exported_total` | `result`: ok, error | span terkirim versus ditolak |
 | `app_feature_enabled` | `feature`: redis, rabbitmq, minio, auth, ratelimit, tracing | 1 saat fitur terpasang di pod ini |
 | `messaging_published_total` | `result`: published, nacked, unroutable, failed | hasil publish |
-| `messaging_consumed_total` | `result`: handled, unhandled, rejected | hasil consume |
+| `messaging_consumed_total` | `result`: handled, retried, unhandled, rejected | hasil consume |
 
 Label `path` membawa template route Gin, dan request yang tidak cocok dengan route mana pun dicatat sebagai `unmatched`, jadi pemindaian URL acak tidak bisa meledakkan cardinality. Request yang kehabisan waktu juga dicatat sebagai 504 di sini, sama dengan baris akses. Metrik berlabel `result` dan `feature` didaftarkan lebih dulu di 0 supaya `rate()` tidak buta di menit-menit pertama; histogram HTTP tidak, karena kombinasi `method`/`path`/`status` baru lahir bersama request pertama yang cocok.
 
-`app_feature_enabled` menjawab pertanyaan yang terus muncul di tengah insiden: apakah fitur ini benar-benar hidup di pod itu, atau config-nya salah? `deploy/prometheusrule.yaml` sudah membawa alert atas metrik-metrik ini — lebih dari 5% request dijawab 5xx, p99 latensi di atas 1 detik, fitur mati (`AuthDisabled`, `RateLimitDisabled`, `RedisDisabled`, `RabbitMQDisabled`, `MinioDisabled`), limiter yang tidak bisa menjangkau Redis, limiter yang error, limiter yang tidak menghitung apa pun padahal menyala, pod yang melayani trafik tanpa collector terkonfigurasi, ekspor span yang gagal, span yang dibuang sebelum sampai ke exporter, publish yang gagal, publish yang tidak bisa dirutekan, dan consumer yang terus melakukan dead-letter.
+`app_feature_enabled` menjawab pertanyaan yang terus muncul di tengah insiden: apakah fitur ini benar-benar hidup di pod itu, atau config-nya salah? `deploy/prometheusrule.yaml` sudah membawa alert atas metrik-metrik ini — lebih dari 5% request dijawab 5xx, p99 latensi di atas 1 detik, fitur mati (`AuthDisabled`, `RateLimitDisabled`, `RedisDisabled`, `RabbitMQDisabled`, `MinioDisabled`), limiter yang tidak bisa menjangkau Redis, limiter yang error, limiter yang tidak menghitung apa pun padahal menyala, pod yang melayani trafik tanpa collector terkonfigurasi, ekspor span yang gagal, span yang dibuang sebelum sampai ke exporter, publish yang gagal, publish yang tidak bisa dirutekan, dan consumer yang terus melakukan dead-letter — `retried` tidak dihitung, karena pesan yang dijadwalkan ulang belum hilang.
 
 **pprof.** Selalu ada di port admin. `PPROF_BLOCK_PROFILE_RATE` dan `PPROF_MUTEX_PROFILE_FRACTION` default-nya 0 — mati — karena keduanya memakan biaya runtime. Keduanya diterapkan sekali saat boot, jadi menyalakan salah satunya berarti mengubah env dan me-restart pod, bukan membalik saklar di proses yang hidup; kembalikan ke 0 begitu investigasi selesai.
 
@@ -501,13 +510,17 @@ Aktif saat `RABBITMQ_ENABLED=true`.
 
 **Koneksi.** `messaging.Conn` menjalankan supervisor sendiri yang hidup lebih lama dari context boot: saat koneksi putus, ia redial dengan backoff dari `RABBITMQ_RECONNECT_BASE_DELAY` sampai `RABBITMQ_RECONNECT_MAX_DELAY` — dengan jitter antara setengah dan penuh supaya pod tidak redial serempak — lalu mendeklarasikan topologi lagi; setiap percobaan dial dibatasi 15 detik. Setelah start pertama, kegagalan broker tidak membunuh proses; `/health/ready` yang melaporkannya. Dial pertama berbeda: kalau gagal, boot berhenti di situ.
 
-**Topologi** dideklarasikan saat connect: topic exchange dengan queue utama yang di-bind ke `#`, ditambah pasangan dead letter `<exchange>.dlq` / `<queue>.dlq` di fanout exchange. Bind ke `#` berarti broker mengirim setiap routing key ke satu queue itu — penyaringan terjadi di map handler, bukan di broker, dan dari situlah jalur `unhandled` berasal.
+**Topologi** dideklarasikan saat connect: topic exchange dengan queue utama yang di-bind ke `#`, pasangan retry `<exchange>.retry` / `<queue>.retry` di fanout exchange, dan pasangan dead letter `<exchange>.dlq` / `<queue>.dlq` di fanout exchange. Bind ke `#` berarti broker mengirim setiap routing key ke satu queue itu — penyaringan terjadi di map handler, bukan di broker, dan dari situlah jalur `unhandled` berasal.
 
 **Publish** memakai publisher confirm dan mendengarkan `Return` — pesan yang tidak bisa dirutekan dihitung sebagai kegagalan (`unroutable`), bukan sukses diam-diam. Timeout per publish: `RABBITMQ_PUBLISH_TIMEOUT`.
 
 **Consume** baru hidup begitu ada handler yang didaftarkan: consumer hanya dibangun saat `messageHandlers()` di `internal/app/modules.go` tidak kosong — selama map itu kosong, publisher tetap jalan, tapi tidak ada yang mendengarkan queue. Cara mendaftarkannya ada di [Menambah modul](#menambah-modul). Consumer memakai prefetch `RABBITMQ_PREFETCH`; setiap pesan berjalan di bawah timeout handler 30 detik — konstanta di `internal/messaging`, bukan env var — dan consumer span yang bergabung dengan trace publisher.
 
-Dua jalur menuju DLQ, keduanya di-nack tanpa requeue: handler mengembalikan error (`rejected`), atau routing key tidak punya handler terdaftar (`unhandled`). Tidak ada loop retry tanpa akhir, dan pesan nyasar tidak menumpuk di queue tanpa ketahuan.
+**Retry.** Saat handler mengembalikan error — termasuk karena kehabisan waktu — consumer mem-publish salinan pesan ke `<exchange>.retry` dengan header `x-retry-attempt` yang dinaikkan satu, menunggu confirm, lalu meng-ack pesan aslinya (`retried`). Salinan itu menunggu di `<queue>.retry` selama `RABBITMQ_RETRY_DELAY`, lalu di-dead-letter kembali ke exchange utama dengan routing key, `MessageId`, dan header trace yang sama, dan handler dicoba lagi. Jedanya dipasang di properti `expiration` setiap pesan, bukan sebagai argumen queue: deklarasi ulang queue dengan argumen berbeda ditolak broker (`406 PRECONDITION_FAILED`), jadi jeda yang disimpan di queue tidak bisa diubah tanpa menghapus queue-nya. Karena semua pesan membawa jeda yang sama, pesan kedaluwarsa sesuai urutan masuknya. Jumlah percobaan dihitung dari header milik sendiri, bukan `x-death`: broker tidak menaikkan `x-death` untuk pesan yang di-publish ulang oleh client.
+
+Jeda-nya tetap, bukan *backoff*: gangguan yang lebih panjang dari `RABBITMQ_MAX_ATTEMPTS × RABBITMQ_RETRY_DELAY` tetap berakhir di DLQ. Dengan nilai di `.env.example` (8 percobaan, jeda 10m), sebuah pesan bisa bertahan sampai 70 menit sebelum menyerah. Queue utama tidak diubah sama sekali — argumennya sama dengan sebelum retry ada — jadi broker yang sudah berjalan menerima topologi baru tanpa 406.
+
+Tiga jalur menuju DLQ, semuanya di-nack tanpa requeue: percobaan terakhir gagal atau handler menandai error-nya `messaging.ErrPermanent` (`rejected`), salinan retry tidak bisa di-publish (`rejected`), atau routing key tidak punya handler terdaftar (`unhandled`). Tidak ada loop retry tanpa akhir, dan pesan nyasar tidak menumpuk di queue tanpa ketahuan.
 
 Saat shutdown, consumer dihentikan paling awal, sebelum drain delay, supaya pesan yang sedang diproses selesai sebelum koneksi ditutup.
 
@@ -599,47 +612,57 @@ make migrate-create name=create_users_table
 
 ## Deploy
 
-Manifest di `deploy/`: `deployment.yaml`, `service.yaml`, `ingress.yaml`, `hpa.yaml`, `configmap.yaml.example`, `secret.yaml.example`, `pdb.yaml`, `podmonitor.yaml`, `prometheusrule.yaml`. Yang hanya dibutuhkan cluster kind disimpan terpisah, di `deploy/local/` ([Dependensi lokal](#dependensi-lokal)).
+Manifest di `deploy/`: `deployment.yaml`, `service.yaml`, `httproute.yaml`, `hpa.yaml`, `configmap.yaml.example`, `secret.yaml.example`, `pdb.yaml`, `podmonitor.yaml`, `prometheusrule.yaml`. Yang hanya dibutuhkan cluster kind disimpan terpisah, di `deploy/local/` ([Dependensi lokal](#dependensi-lokal)).
 
 `configmap.yaml` dan `secret.yaml` **tidak** di-track di git. Salin dari file `.example`:
 
 ```sh
 cp deploy/configmap.yaml.example deploy/configmap.yaml
 cp deploy/secret.yaml.example deploy/secret.yaml
-# isi placeholder <...>: host database, JWKS, CIDR ingress, kredensial
+# isi placeholder <...>: host database, JWKS, CIDR proxy, kredensial
 ```
 
 Baris kosong di ConfigMap tidak sama dengan "tidak diset". Untuk kunci yang punya default, viper mengabaikan environment variable yang kosong dan default tetap berlaku; untuk kunci wajib tanpa default — `POSTGRES_USER`, `POSTGRES_PASSWORD`, atau field grup yang flag-nya `true` — validasi gagal. Untuk fitur yang dimatikan, barisnya boleh dihapus atau dibiarkan kosong: `excludedunlesson` hanya meminta zero value, dan keduanya memenuhinya. `.env` lokal berperilaku berbeda, karena nilai kosong di sana berasal dari file config, dan file mengalahkan default.
 
-`Service` adalah ClusterIP di port `4041`; yang menghadap ke luar adalah `ingress.yaml` (`ingressClassName: nginx`, tanpa `host`, jadi cocok dengan apa pun). Ingress itu juga memegang rate limit per IP lewat annotation nginx — `limit-rps: 50`, `limit-burst-multiplier: 3`, `limit-connections: 20` — pasangan dari limiter per subject di dalam aplikasi ([Rate limit](#rate-limit)).
+`Service` adalah ClusterIP di port `4041`; yang menghadap ke luar adalah `httproute.yaml` — HTTPRoute Gateway API yang menempel ke Gateway `traefik-gateway` di namespace `traefik`, tanpa `hostnames`, jadi cocok dengan host apa pun. File yang sama membawa dua Middleware Traefik yang dipasang lewat filter `ExtensionRef`, pasangan dari limiter per subject di dalam aplikasi ([Rate limit](#rate-limit)):
+
+- `rateLimit` — rata-rata 50 request per detik per IP, *burst* 150.
+- `inFlightReq` — paling banyak 20 request yang **sedang diproses** per IP. Ini menghitung request, bukan koneksi TCP seperti `limit-connections` di nginx. `sourceCriterion.ipStrategy: {}` wajib ada: default Traefik adalah `RequestHost`, yang membuat semua client berbagi satu kuota.
+
+Keduanya menolak dengan **429** dan body teks polos dari Traefik, bukan envelope JSON — jadi client bisa menerima dua bentuk 429: dari gateway (per IP) dan dari aplikasi (per subject, dengan `RATE_LIMITED`). Referensi `ExtensionRef` ke Middleware hanya bekerja selama provider `kubernetesCRD` Traefik menyala; Middleware yang gagal dimuat membuat route menjawab 500.
+
+Pindah dari Ingress lama: `kubectl apply -f deploy/` tidak pernah menghapus objek yang file-nya sudah hilang, jadi Ingress `gin-boilerplate` di cluster yang sudah ada harus dihapus sendiri dengan `kubectl delete ingress gin-boilerplate`.
 
 Deployment tidak membawa `replicas`: `hpa.yaml` yang memegang jumlahnya, dari `minReplicas: 2` sampai `maxReplicas: 6`, menjaga CPU di 70% dari request. Field `replicas` akan ditulis ulang di setiap `kubectl apply` lalu langsung digeser HPA, jadi keduanya akan berebut selama sama-sama di-apply. Utilisasi adalah persentase dari request, bukan dari node — request `50m` menempatkan ambangnya di 35 millicore, dan pod yang menganggur sudah membaca 3%. Scale-down menunggu 300 detik (`behavior.scaleDown`), karena setiap pod butuh sampai 45 detik untuk drain. `pdb.yaml` menjaga `minAvailable: 1`, di bawah lantai HPA, supaya drain selalu bisa mengeluarkan satu pod. HPA membaca CPU lewat metrics-server; tanpa itu target-nya menampilkan `<unknown>` dan jumlahnya tetap di tempat ([Keterbatasan yang diketahui](#keterbatasan-yang-diketahui)).
 
-`kind.yaml` memetakan port `80` dan `443` milik node ke `4041` dan `4443` di host, dan melabeli node dengan `ingress-ready=true`, yang dicari oleh controller ingress-nginx. Node image dipatok ke `kindest/node:v1.36.1` beserta digest-nya, dan cluster-nya bernama `gin-boilerplate` — nilai yang sama dengan `CLUSTER` di `make/k8s.mk`, jadi context-nya selalu `kind-gin-boilerplate`.
+`kind.yaml` memetakan port `80` milik node ke `4041` di host, dan melabeli node dengan `ingress-ready=true` lewat `nodes[].labels`, yang dipakai `nodeSelector` Traefik. Node image dipatok ke `kindest/node:v1.36.1` beserta digest-nya, dan cluster-nya bernama `gin-boilerplate` — nilai yang sama dengan `CLUSTER` di `make/k8s.mk`, jadi context-nya selalu `kind-gin-boilerplate`.
 
-Cluster lokal — `kind` dari `go install`, `kubectl` ikut bersama Docker Desktop:
+Cluster lokal — `kind` dan `helm` dari `go install`, `kubectl` ikut bersama Docker Desktop:
 
 ```sh
 go install sigs.k8s.io/kind@v0.32.0
-make cluster-up     # buat cluster, lalu metrics-server, ingress-nginx, dan CRD Prometheus Operator
+go install helm.sh/helm/v4/cmd/helm@v4.3.0
+make cluster-up     # buat cluster, lalu metrics-server, Gateway API + Traefik, dan CRD Prometheus Operator
 make image-load     # build image dengan tag yang disebut deployment.yaml, muat ke node
 make local-up       # config lokal plus Postgres, Redis, dan Jaeger; tunggu sampai available
-make deploy-check   # apply deploy/, tunggu rollout, jangkau aplikasi lewat ingress
+make deploy-check   # apply deploy/, tunggu rollout, jangkau aplikasi lewat gateway
 make cluster-down   # hancurkan
 ```
 
-kind tidak membawa satu pun dari ketiga add-on itu, jadi `cluster-up` memasangnya lewat `metrics-install`, `ingress-install`, dan `crds-install`; versinya dipatok di `make/k8s.mk` sebagai `METRICS_SERVER_VERSION`, `INGRESS_NGINX_VERSION`, dan `PROMETHEUS_OPERATOR_VERSION`. metrics-server di-patch dengan `--kubelet-insecure-tls`: kubelet di kind melayani sertifikat yang tidak ada di CA cluster, dan setiap scrape akan gagal dengan error x509 tanpa itu. Hanya CRD Prometheus Operator yang dipasang, bukan operator-nya — tanpa CRD, `kubectl apply -f deploy/` exit 1 pada `podmonitor.yaml` dan `prometheusrule.yaml`; dengan CRD, API server menerima kedua objek dan tidak ada yang bertindak atasnya.
+kind tidak membawa satu pun dari ketiga add-on itu, jadi `cluster-up` memasangnya lewat `metrics-install`, `gateway-install`, dan `crds-install`; versinya dipatok di `make/k8s.mk` sebagai `METRICS_SERVER_VERSION`, `GATEWAY_API_VERSION`, `TRAEFIK_CHART_VERSION`, dan `PROMETHEUS_OPERATOR_VERSION`. metrics-server di-patch dengan `--kubelet-insecure-tls`: kubelet di kind melayani sertifikat yang tidak ada di CA cluster, dan setiap scrape akan gagal dengan error x509 tanpa itu. Hanya CRD Prometheus Operator yang dipasang, bukan operator-nya — tanpa CRD, `kubectl apply -f deploy/` exit 1 pada `podmonitor.yaml` dan `prometheusrule.yaml`; dengan CRD, API server menerima kedua objek dan tidak ada yang bertindak atasnya.
+
+`gateway-install` memasang CRD Gateway API (`standard-install.yaml`) dengan `--server-side` — CRD `httproutes` terlalu besar untuk annotation `last-applied-configuration` — lalu Traefik lewat chart Helm dengan `traefik-values.yaml`. Chart-nya membawa CRD `traefik.io`, tapi tidak membawa CRD Gateway API, jadi urutannya penting. `traefik-values.yaml` sengaja ada di root, bukan di `deploy/`: kubeconform menelusuri `deploy/` dan gagal pada file tanpa `kind`. Isinya khusus kind:
+
+- `ports.web.hostPort: 80` dan `nodeSelector` `ingress-ready`, supaya port mapping di `kind.yaml` tidak perlu berubah.
+- `gateway.listeners.web.namespacePolicy.from: All` — Gateway bawaan chart hanya menerima route dari namespace-nya sendiri.
+- `updateStrategy` dengan `maxSurge: 0`: dengan hostPort di satu node, pod baru tidak bisa dijadwalkan selama pod lama masih memegang port 80, jadi default chart (`maxSurge: 1`, `maxUnavailable: 0`) membuat setiap upgrade macet.
+- `service.spec.type: ClusterIP` — kunci `service.type` diabaikan chart.
+
+Cluster sungguhan butuh values-nya sendiri; yang dibawa ke sana hanya `deploy/httproute.yaml`.
 
 `image-load` membaca referensi image dari `deploy/deployment.yaml` dan membangun dengan nama persis itu. Tag-nya bukan `latest`, jadi `imagePullPolicy` default-nya `IfNotPresent`: kubelet menemukan image yang sudah dimuat dan tidak pernah menghubungi GHCR, dan manifest di-apply tanpa diubah.
 
-`deploy-check` tidak memercayai 404 begitu saja. Sampai ingress-nginx selesai memprogram Ingress, default backend-nya juga menjawab 404; hanya aplikasi yang menulis envelope JSON `NOT_FOUND`, jadi itulah yang ditunggu target ini.
-
-Memasangkan `controller-v1.15.1` dengan node image 1.36.1 berada di luar matriks dukungan upstream — alasannya ada di [Keterbatasan yang diketahui](#keterbatasan-yang-diketahui). Kalau controller-nya bermasalah, buat cluster dengan node image yang masih didukungnya:
-
-```sh
-kind create cluster --name gin-boilerplate --config kind.yaml --image kindest/node:v1.35.5
-make ingress-install
-```
+`deploy-check` tidak memercayai 404 begitu saja. Sampai Traefik selesai memprogram HTTPRoute, ia juga menjawab 404 dengan body teks polos; hanya aplikasi yang menulis envelope JSON `NOT_FOUND`, jadi itulah yang ditunggu target ini.
 
 Cluster sungguhan menarik dari GHCR, dan image-nya privat kecuali kamu mengubahnya, jadi butuh kredensial — cluster kind yang diisi lewat `image-load` tidak:
 
@@ -682,6 +705,8 @@ Migrasi tidak ikut di-rollback bersama Deployment. Tulis migrasi yang backward c
 
 - Setiap host di ConfigMap lokal adalah nama Service, tidak pernah IP. Alamat network Docker tidak bisa dirutekan dari node kind, dan Docker memberikan alamat baru saat restart.
 - Dependensi membaca kredensial dari ConfigMap dan Secret milik aplikasi sendiri, jadi setiap nilai hanya ada di satu tempat.
+- Jaeger memakai v2 (`jaegertracing/jaeger:2.21.0`), yang berbasis OTel Collector; seri v1 `all-in-one` berhenti di 1.76.0. Batas memori diatur lewat argumen `--set=extensions.jaeger_storage.backends.some_storage.memory.max_traces=10000`, dan API query v1 (`/api/traces`) sudah tidak ada — pakai `/api/v3/...`.
+- MinIO memakai `pgsty/minio`, fork yang masih dirawat: repositori `minio/minio` sudah diarsipkan, image di quay.io berhenti di `RELEASE.2025-09-07`, dan Docker Hub menolak pull anonim. Env, command, dan path health-nya sama, jadi manifest dan test integration tidak perlu berubah selain nama image. Tag-nya dipatok karena fork ini rilis bulanan.
 - RabbitMQ dan MinIO sudah ditulis tapi belum aktif. Kuncinya hanya ada selama `RABBITMQ_ENABLED` dan `MINIO_ENABLED` bernilai `true`; kalau di-apply sebelum itu, pod-nya tertahan di `CreateContainerConfigError`. Menyalakan salah satunya berarti mengisi seluruh grupnya, lalu menambahkan file-nya ke apply **dan** wait di `local-up`.
 - `kubectl apply -f deploy/` tidak menjangkau direktori ini: `-f` pada direktori tidak rekursif. `-R` menjangkaunya, dan akan mengirim database di atas `emptyDir` bersebelahan dengan aplikasi.
 
@@ -715,11 +740,11 @@ Yang disediakan [Dockerfile](Dockerfile): `alpine:3.24` dengan `ca-certificates`
 
 `make ci` menjalankan `check` → `test-race` → `lint` → `manifests` → `docs-check`. CI menjalankan pengecekan yang sama dengan tiga perbedaan: lint lewat `golangci-lint-action` alih-alih `make lint`, `docs-check` dan `manifests` bertukar tempat, dan CI lalu mem-build image tanpa push — langkah yang tidak dimiliki `make ci`.
 
-Job `cluster` mematok `kubectl` ke v1.36.1 lewat `azure/setup-kubectl` — kubectl bawaan runner bisa tertinggal lebih dari satu versi minor dari cluster — dan memasang kind v0.32.0, rilis yang menjadi pemilik digest node image di `kind.yaml`. Job ini menjalankan empat target yang sama dengan cluster lokal, dalam urutan yang sama.
+Job `cluster` mematok `kubectl` ke v1.36.1 lewat `azure/setup-kubectl` — kubectl bawaan runner bisa tertinggal lebih dari satu versi minor dari cluster — memasang kind v0.32.0, rilis yang menjadi pemilik digest node image di `kind.yaml`, dan Helm v4.3.0 lewat `azure/setup-helm` untuk chart Traefik. Job ini menjalankan empat target yang sama dengan cluster lokal, dalam urutan yang sama.
 
 `docs-check` membuat ulang dengan `swag init` lalu menjalankan `git diff --exit-code docs/`, jadi ia gagal setiap kali `docs/` berbeda dari hasil anotasi — dokumen OpenAPI selalu berasal dari anotasi dan tidak pernah diedit tangan.
 
-`dependabot.yml` menaikkan tiga ekosistem setiap minggu: `gomod`, `github-actions`, dan `docker` (base image di `Dockerfile`). Sisanya manual, karena bukan manifest yang bisa dibaca Dependabot: versi tool yang ditulis di dalam langkah `run:` (`swag`, `kubeconform`, `govulncheck`), input `version:` milik `golangci-lint-action`, node image di `kind.yaml`, versi `kind` dan `kubectl` di job `cluster`, `METRICS_SERVER_VERSION`, `INGRESS_NGINX_VERSION`, dan `PROMETHEUS_OPERATOR_VERSION` di `make/k8s.mk`, image di `deploy/local/` (entri `docker` menunjuk ke `/`, tempat hanya `Dockerfile` berada), dan daftar `go install` di [Prasyarat](#prasyarat).
+`dependabot.yml` menaikkan tiga ekosistem setiap minggu: `gomod`, `github-actions`, dan `docker` (base image di `Dockerfile`). Sisanya manual, karena bukan manifest yang bisa dibaca Dependabot: versi tool yang ditulis di dalam langkah `run:` (`swag`, `kubeconform`, `govulncheck`), input `version:` milik `golangci-lint-action`, node image di `kind.yaml`, versi `kind`, `kubectl`, dan Helm di job `cluster`, `METRICS_SERVER_VERSION`, `GATEWAY_API_VERSION`, `TRAEFIK_CHART_VERSION`, dan `PROMETHEUS_OPERATOR_VERSION` di `make/k8s.mk`, image di `deploy/local/` (entri `docker` menunjuk ke `/`, tempat hanya `Dockerfile` berada), dan daftar `go install` di [Prasyarat](#prasyarat).
 
 ---
 
@@ -727,12 +752,11 @@ Job `cluster` mematok `kubectl` ke v1.36.1 lewat `azure/setup-kubectl` — kubec
 
 - *Constructor injection* tanpa container. Di *composition root*, `internal/app/modules.go`, modul didaftarkan manual sebagai nilai `router.Registrar` dan `messaging.Handler` — *self-registration* lewat `init()` datang terlalu awal: *package initialization* berjalan sebelum `main`, jadi registry akan dibangun sebelum apa pun didial. Modul yang tidak didaftarkan tetap ter-compile, tapi route-nya tidak pernah ada.
 - Startup *fail-fast*. Koneksi didial di `app.New` — Postgres tanpa syarat, Redis, RabbitMQ, dan MinIO hanya saat flag `*_ENABLED`-nya menyala — dan dial yang gagal menghentikan startup. Itu disengaja: pod yang tidak bisa menjangkau kebutuhannya tidak pernah masuk *rotation*, dan host atau kredensial yang salah muncul saat start, bukan pada request pertama. Gangguan yang sama di kemudian hari hanya membuat pod `NotReady` sampai dependensinya pulih.
-- Rate limiting *fail-open* sebagai default. `RATELIMIT_FAIL_MODE` tidak punya default — nilainya wajib selama limiter menyala — dan `.env.example` maupun `deploy/configmap.yaml.example` sama-sama memakai `open`. Pertukarannya adalah *graceful degradation*: gangguan di Redis tidak boleh sampai ke API, dan rate limiting di *edge* tetap berjalan *per-IP* di ingress (`deploy/ingress.yaml`). Di mode `open`, satu subject bisa mengirim request tanpa batas selama Redis tidak tersedia, dan gauge `ratelimit_degraded` satu-satunya sinyal; di mode `closed`, warning tetap ditulis sekali per transisi, tapi `response.Error` mencatat setiap 5xx, jadi gangguan yang sama menghasilkan satu baris error per request yang ditolak.
+- Rate limiting *fail-open* sebagai default. `RATELIMIT_FAIL_MODE` tidak punya default — nilainya wajib selama limiter menyala — dan `.env.example` maupun `deploy/configmap.yaml.example` sama-sama memakai `open`. Pertukarannya adalah *graceful degradation*: gangguan di Redis tidak boleh sampai ke API, dan rate limiting di *edge* tetap berjalan *per-IP* di gateway (`deploy/httproute.yaml`). Di mode `open`, satu subject bisa mengirim request tanpa batas selama Redis tidak tersedia, dan gauge `ratelimit_degraded` satu-satunya sinyal; di mode `closed`, warning tetap ditulis sekali per transisi, tapi `response.Error` mencatat setiap 5xx, jadi gangguan yang sama menghasilkan satu baris error per request yang ditolak.
 - Tracing opsional; tracer provider tidak. `tracing.Setup` mendaftarkan `TracerProvider` global, sampler, dan propagator W3C apa pun konfigurasinya, dan menambahkan exporter OTLP hanya saat `TRACING_ENDPOINT` berisi nilai — *head-based sampling* tetap satu-satunya pengaturan, jadi di `TRACING_SAMPLE_RATIO=0` sampler membuang setiap trace yang dimulai service ini sementara `ParentBased` tetap mencatat trace yang datang dengan flag *sampled* menyala. Menempatkan sampler dan propagator di luar cabang itu disengaja: keputusan Drop menghapus flag *sampled* saat keluar, jadi service yang berhenti men-sample demi berhenti mengekspor akan ikut membungkam setiap service di belakangnya. Harganya adalah service yang tidak mengekspor apa pun tapi tetap mencatat apa yang diserahkan kepadanya — span yang dibangun lalu dibuang, celah di tempat kerjanya seharusnya berada dalam trace yang berlanjut di kedua sisinya.
 - Span yang dibuang disimpulkan, bukan dihitung. `tracing_span_recorded_total` menghitung di `OnEnd` dan `tracing_spans_exported_total` di exporter, jadi span yang dibuang `BatchSpanProcessor` saat *queue overflow* muncul sebagai selisih di antara keduanya. SDK menyimpan kehilangan itu di counter internal dan tidak menyediakan celah untuk membacanya, itulah sebabnya angkanya berupa pengurangan, bukan metrik. Batch yang masih dalam perjalanan menggeser keduanya dengan sendirinya, jadi selisih itu berarti kehilangan hanya kalau bertahan — angka pasti butuh self-observability eksperimental dari SDK (`OTEL_GO_X_OBSERVABILITY`), dan bersamanya OTel `MeterProvider` yang tidak dimiliki service ini.
+- Retry consumer *at-least-once*. Saat handler gagal, `Consumer` mem-publish salinan ke `<exchange>.retry`, menunggu confirm, lalu meng-ack pesan aslinya — publish lewat channel milik `Publisher`, ack lewat channel milik consumer, dan transaksi AMQP berlaku per channel, jadi tidak ada cara menjadikan keduanya satu langkah atomik. Kalau proses mati di antara keduanya, pesan asli dikirim ulang dan salinannya tetap kembali setelah jeda, jadi handler yang sama berjalan dua kali untuk satu pesan.
 - Kegagalan autoscaler tanpa alert. `deploy/hpa.yaml` melakukan scaling berdasarkan CPU lewat metrics-server, dan saat metrik itu hilang HPA menyetel `ScalingActive=False` dan menahan jumlah replika di tempatnya — hanya terlihat di `kubectl describe hpa`. Alert atas kondisi itu membaca `kube_horizontalpodautoscaler_status_condition`, yang diekspor kube-state-metrics, bukan service ini: cluster kind maupun CI tidak menjalankannya, jadi rule-nya tidak pernah bisa terlihat menyala, dan `deploy/prometheusrule.yaml` tidak membawanya. Deployment tetap di jumlah replika terakhirnya berapa pun bebannya, dan tidak ada yang diberi tahu.
-- Ingress controller yang sudah pensiun. `make cluster-up` memasang `controller-v1.15.1`, rilis terakhir: upstream mengumumkan *retirement*, dan setelah Maret 2026 tidak ada rilis, bugfix, maupun security patch. Ia tetap dipakai karena deployment yang ada masih berjalan dan image yang sudah dipublikasikan tetap tersedia, sementara pindah berarti menulis ulang limit *per-IP* di bawah API lain. Matriks dukungannya berakhir di Kubernetes 1.35 sementara `kind.yaml` mematok node image 1.36.1, jadi pasangan ini berjalan tanpa diuji upstream; penggantinya ada di [TODO](#todo).
-- Tidak ada retry consumer. Handler yang mengembalikan error di-nack tanpa requeue dan langsung *dead-lettered*, begitu juga pesan yang routing key-nya tidak punya handler. Itu disengaja: requeue di tempat mengubah *poison message* menjadi *redelivery loop* tanpa akhir yang membuat queue kelaparan. Dependensi yang terganggu sedetik tetap menghasilkan dead letter yang harus diputar ulang manual; retry bertahap ada di [TODO](#todo).
 - Dokumen API hanya untuk development. Redirect `/` dan route `/swagger/*any` didaftarkan hanya saat `ENV=development`, walaupun dokumen OpenAPI hasil generate tetap ter-compile ke binary. Pertukarannya adalah *attack surface* yang lebih kecil: spec itu mendaftar setiap route, parameter, dan skema. Di luar development, kontraknya harus dibaca dari `docs/swagger.json` atau dari run lokal.
 
 ---
@@ -740,6 +764,4 @@ Job `cluster` mematok `kubectl` ke v1.36.1 lewat `azure/setup-kubectl` — kubec
 ## TODO
 
 - *Scaffolding*: membuat service baru dari boilerplate ini.
-- Retry consumer bertahap: *redeliver* pesan yang gagal dengan *backoff*, dan baru *dead-letter* setelah percobaannya habis.
 - Isolasi network dengan NetworkPolicy: aturan *ingress* dan *egress* yang mengisolasi pod ini dari trafik yang tidak dipilih.
-- Migrasi ke Gateway API: mengganti ingress-nginx yang sudah pensiun dengan implementasi yang masih dirawat.
