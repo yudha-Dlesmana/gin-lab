@@ -2,7 +2,7 @@
 
 IMAGE := gin-boilerplate
 TAG ?= $(shell git describe --always --dirty)
-NETWORK := infra_infra
+NETWORK := infrastructure
 STOP_GRACE := 35
 
 image:			## Build the container image

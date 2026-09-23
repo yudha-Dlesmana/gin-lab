@@ -82,7 +82,7 @@ func startDependencies(ctx context.Context) (config.Config, func(), error) {
 		return config.Config{}, func() {}, err
 	}
 
-	pg, err := tcpostgres.Run(ctx, "postgres:18-alpine",
+	pg, err := tcpostgres.Run(ctx, "postgres:18",
 		tcpostgres.WithDatabase(dbName),
 		tcpostgres.WithUsername(dbUser),
 		tcpostgres.WithPassword(dbPass),
@@ -93,7 +93,7 @@ func startDependencies(ctx context.Context) (config.Config, func(), error) {
 	}
 	terminators = append(terminators, terminate(pg))
 
-	rd, err := tcredis.Run(ctx, "redis:7-alpine")
+	rd, err := tcredis.Run(ctx, "redis:8-alpine")
 	if err != nil {
 		return fail(fmt.Errorf("redis: %w", err))
 	}
@@ -113,7 +113,7 @@ func startDependencies(ctx context.Context) (config.Config, func(), error) {
 	}
 	terminators = append(terminators, terminate(mn))
 
-	rb, err := tcrabbitmq.Run(ctx, "rabbitmq:4.1-alpine",
+	rb, err := tcrabbitmq.Run(ctx, "rabbitmq:4.3.6-management-alpine",
 		tcrabbitmq.WithAdminUsername(brokerUser),
 		tcrabbitmq.WithAdminPassword(brokerPass),
 		rabbitReady,

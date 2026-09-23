@@ -33,7 +33,7 @@ spec:
     spec:
       containers:
         - name: rabbitmq
-          image: rabbitmq:4-management-alpine
+          image: rabbitmq:4.3.6-management-alpine
           ports:
             - name: amqp
               containerPort: 5672

@@ -30,7 +30,7 @@ spec:
     spec:
       containers:
         - name: redis
-          image: redis:7-alpine
+          image: redis:8-alpine
           args: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)"]
           ports:
             - name: redis

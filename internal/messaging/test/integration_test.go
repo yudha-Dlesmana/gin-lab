@@ -46,7 +46,7 @@ var rabbitReady = testcontainers.WithWaitStrategyAndDeadline(3*time.Minute,
 func TestMain(m *testing.M) {
 	ctx := context.Background()
 
-	container, err := tcrabbitmq.Run(ctx, "rabbitmq:4.1-alpine",
+	container, err := tcrabbitmq.Run(ctx, "rabbitmq:4.3.6-management-alpine",
 		tcrabbitmq.WithAdminUsername(brokerUser),
 		tcrabbitmq.WithAdminPassword(brokerPass),
 		rabbitReady,
