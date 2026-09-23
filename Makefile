@@ -2,7 +2,6 @@
 
 BINARY	:= server
 CMD 	:= ./cmd/server
-DB_URL	:= pgx5://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_NAME)?sslmode=$(POSTGRES_SSL_MODE)
 
 .DEFAULT_GOAL := help
 
