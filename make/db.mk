@@ -2,7 +2,7 @@ DB_URL	:= pgx5://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGR
 
 .PHONY: migrate-create migrate-up migrate-down migrate-fix migrate-version
 
-migrate-create:		## create a new migration: make migrate-create name=create_xxx_table
+migrate-create:		## create a new migration: make migrate-create name=migration_target_snakecase
 					migrate create -ext sql -dir migrations -seq $(name)
 
 migrate-up:			## apply all migration
