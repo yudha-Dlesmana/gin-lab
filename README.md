@@ -42,7 +42,7 @@ Boilerplate untuk service RESTful di Go. Repositori ini menyediakan infrastruktu
 | `migrations` | riwayat skema: file SQL golang-migrate, di-embed ke binary |
 | `docs` | OpenAPI hasil generate: dibangun ulang dari anotasi swag, tidak pernah diedit tangan |
 | `deploy` | manifest Kubernetes: Deployment, Service, HTTPRoute dan Middleware Traefik, HPA, PDB, PodMonitor, PrometheusRule; ConfigMap dan Secret disimpan sebagai contoh yang tidak di-track; `deploy/local` berisi config dan dependensi khusus kind |
-| `make` | target Makefile: dipecah per topik — go, db, docker, k8s, dev, ci |
+| `make` | target Makefile: dipecah per topik — go, db, docker, k8s, dev, ci; `make/scripts` berisi SQL dan awk untuk `generate-model` |
 
 Setiap package yang punya test menyimpannya di subfolder `test/` — `docs` satu-satunya pengecualian, karena hasil generate. Lihat [Tata letak test](#tata-letak-test).
 
@@ -62,11 +62,13 @@ go install github.com/swaggo/swag/cmd/swag@v1.16.6                              
 go install -tags 'pgx5' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.1  # migrasi skema; build tag meng-compile driver-nya
 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2         # linter dan formatter
 go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0                    # validasi manifest
+go install gorm.io/gen/tools/gentool@v0.0.3                                       # generate model dari tabel
+go install golang.org/x/tools/cmd/goimports@v0.50.0                               # import + format file model hasil generate
 ```
 
 Cek versi yang terpasang:
 ```sh
-for t in air swag migrate golangci-lint kubeconform; do
+for t in air swag migrate golangci-lint kubeconform gentool goimports; do
   printf '%-14s ' "$t"
   go version -m "$(command -v "$t")" | awk '$1=="mod"{print $2, $3; exit}'
 done
@@ -114,6 +116,7 @@ migrate-create    # create a new migration: make migrate-create name=create_xxx_
 migrate-up        # apply all migrations
 migrate-down      # roll back the last migration
 migrate-version   # print the current schema version
+generate-model    # generate model: make table=... package=...
 image             # build the container image
 image-run         # run the image on the shared infra network
 image-shell       # open a shell inside the image
@@ -607,6 +610,65 @@ make migrate-create name=create_users_table
 ```
 
 `migrations/000001_create_xxx_table.*` adalah placeholder; hapus saat modul pertama masuk.
+
+---
+
+## Generate model
+
+Model GORM dibuat dari skema database, bukan ditulis tangan. Satu package mendapat satu file, `internal/<package>/model.gen.go`, yang ditulis ulang utuh setiap kali generate:
+
+```sh
+make migrate-up                                              # skema DB harus sudah terbaru
+make generate-model table=items,orders,order_items package=example
+make generate-model table=payments package=example           # menambah tabel: cukup tabel yang baru
+make generate-model package=example                          # refresh semua tabel yang sudah ada di file
+```
+
+Daftar tabel diambil dari file yang sudah ada — blok `TableNameXxx = "..."` — lalu digabung dengan `table=`. Karena itu tabel lama tidak perlu disebut lagi, dan `table=` hanya wajib saat file belum ada. Urutan di `table=` tidak berpengaruh: model diurutkan menurut nama struct.
+
+### Alur
+
+```text
+make generate-model table=... package=...
+ │
+ ├─ KNOWN   ← sed: TableNameXxx = "..." dari model.gen.go yang lama
+ ├─ TABLES  ← KNOWN ∪ table=, sort -u
+ │
+ ├─ gentool ─────────────── satu file per tabel ──────────┐
+ ├─ enum_list.sql → enum.sql ── satu file per enum ───────┤  $T/parts/*.go
+ ├─ relation.sql ─── FK antar tabel ──────────────────────┼─ $T/relations
+ ├─ enum_column.sql ─ kolom yang bertipe enum ────────────┼─ $T/enum_columns
+ │                                                        ▼
+ ├─ urutkan file menurut nama struct (enum paling atas)
+ ├─ strip.awk       buang package, import, header per file
+ ├─ group.awk       satukan TableName ke satu blok const; struct + method berpasangan
+ ├─ relation.awk    sisipkan field relasi dari $T/relations
+ ├─ enum_field.awk  ganti string → tipe enum dari $T/enum_columns
+ ├─ goimports       tambah import, rapikan format
+ │
+ └─ mv → internal/<package>/model.gen.go
+```
+
+Semua langkah berjalan di folder sementara (`mktemp -d`) di bawah `set -e`: satu langkah gagal berarti `model.gen.go` yang lama tidak disentuh. Script-nya ada di `make/scripts/`; `gentool` dan `goimports` dipasang lewat [Prasyarat](#prasyarat).
+
+### Yang dihasilkan
+
+| Sumber di Postgres | Hasil di Go |
+|---|---|
+| tabel `items` | `type Item struct`, `TableNameItem`, `func (*Item) TableName()` |
+| `CREATE TYPE item_category AS ENUM (...)` | `type ItemCategory string` + const per nilai, urutan sama dengan SQL |
+| kolom bertipe enum | field bertipe enum (`Category ItemCategory`), bukan `string` |
+| FK `order_items.order_id → orders.id` | `OrderItem.Order` (*belongs-to*) dan `Order.OrderItems` (*has-many*) |
+
+Field relasi membawa tag `json:"...,omitzero"`, jadi relasi yang tidak di-`Preload` tidak muncul di JSON.
+
+### Aturan
+
+- `model.gen.go` jangan diedit — perubahan hilang di generate berikutnya. Method, logic, dan struct lain ditulis di file terpisah dalam package yang sama.
+- Setelah migration berubah: `make migrate-up` (atau down lalu up kalau file migration lama yang diubah), lalu `make generate-model package=<package>`.
+- Menghapus tabel dari model tidak bisa lewat `table=`: hapus `model.gen.go`, lalu generate ulang dengan daftar yang diinginkan.
+- Nama tabel yang salah atau belum ada membuat `gentool` panic (`generate struct fail`); `model.gen.go` tetap utuh.
+- Relasi hanya dibuat untuk FK satu kolom yang kedua tabelnya ikut di-generate; sisi induk selalu dianggap *has-many*.
 
 ---
 
