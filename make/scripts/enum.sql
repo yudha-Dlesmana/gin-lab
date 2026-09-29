@@ -8,7 +8,7 @@ WITH e AS (
     WHERE n.nspname = 'public'
       AND t.typname = :'enum'
 )
-SELECT E'// Code generated from pg_enum. \n\n\n'
+SELECT '// ' || go_type || ' mapped from enum <' || :'enum' || E'>\n'
        || 'type ' || go_type || E' string\n\nconst (\n'
        || string_agg(E'\t' || go_type || regexp_replace(initcap(enumlabel), '[^A-Za-z0-9]', '', 'g')
                      || ' ' || go_type || ' = ' || to_json(enumlabel)::text, E'\n' ORDER BY enumsortorder)

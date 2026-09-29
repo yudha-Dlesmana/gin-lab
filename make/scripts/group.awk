@@ -6,6 +6,6 @@ BEGIN { RS = "" }
 
 END {
 	printf "%s", others
-	if (tables != "") printf "const (\n%s)\n\n", tables
+	if (tables != "") printf "// Table names\nconst (\n%s)\n\n", tables
 	printf "%s", models
 }
