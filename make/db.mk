@@ -31,8 +31,10 @@ migrate-fix:		## force schema version back to the last clean one
 
 migrate-check:		## dry-run every migration up, down, then up again on a throwaway database
 					@set -e ; \
-					echo "==> recreate $(CHECK_DB)" ; \
-					$(PSQL) -c 'DROP DATABASE IF EXISTS $(CHECK_DB)' -c 'CREATE DATABASE $(CHECK_DB)' ; \
+					echo "==> drop $(CHECK_DB)" ; \
+					$(PSQL) -c 'DROP DATABASE IF EXISTS $(CHECK_DB)' ;\
+					echo "==> crate $(CHECK_DB)" ; \
+					$(PSQL) -c 'CREATE DATABASE $(CHECK_DB)' ; \
 					echo "==> up" ; \
 					$(MIGRATE) "$(CHECK_URL)" up ; \
 					echo "==> down -all" ; \
