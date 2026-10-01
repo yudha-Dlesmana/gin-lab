@@ -138,7 +138,7 @@ func (s *Service) ProcessCreated(ctx context.Context, e requestCreated) error {
 	}
 
 	slog.InfoContext(ctx, "request is waiting for settlement",
-		slog.String("request_id", req.ID))
+		slog.String("example_request_id", req.ID))
 
 	return nil
 }
