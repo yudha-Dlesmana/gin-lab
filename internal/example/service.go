@@ -10,14 +10,20 @@ import (
 )
 
 type Service struct {
-	repo *Repository
-	tx   transaction.Tx
+	repo  *Repository
+	tx    transaction.Tx
+	cache *Cache
 }
 
-func NewService(repo *Repository, tx transaction.Tx) *Service {
+func NewService(
+	repo *Repository,
+	tx transaction.Tx,
+	cache *Cache,
+) *Service {
 	return &Service{
-		repo: repo,
-		tx:   tx,
+		repo:  repo,
+		tx:    tx,
+		cache: cache,
 	}
 }
 
@@ -37,16 +43,33 @@ func (s *Service) GetResource(
 
 func (s *Service) CreateRequest(
 	ctx context.Context,
-	requester string, lines []lineQty,
-) (Request, error) {
+	requester, key string,
+	lines []lineQty,
+) (Request, bool, error) {
+	id, claimed, err := s.cache.Claim(ctx, requester, key, xid.New().String())
+	if err != nil {
+		return Request{}, false, apperror.Unavailable("idempotency store is unavailable", err)
+	}
+	if !claimed {
+		req, err := s.repo.FindRequest(ctx, id)
+		if apperror.IsCode(err, apperror.CodeNotFound) {
+			return Request{}, false, apperror.Conflict("a request with this idempotency-Key is still being processed")
+		}
+		if err != nil {
+			return Request{}, false, err
+		}
+
+		return req, true, nil
+	}
+
 	req := Request{
-		ID:        xid.New().String(),
+		ID:        id,
 		Requester: requester,
 		Status:    RequestStatusPending,
 		Currency:  currency,
 	}
 
-	err := s.tx.Run(ctx, func(ctx context.Context) error {
+	err = s.tx.Run(ctx, func(ctx context.Context) error {
 		for _, l := range mergeLines(lines) {
 			res, err := s.repo.Reserve(ctx, l.code, l.qty)
 			if err != nil {
@@ -59,10 +82,13 @@ func (s *Service) CreateRequest(
 		return s.repo.CreateRequest(ctx, &req)
 	})
 	if err != nil {
-		return Request{}, err
+		s.cache.Release(ctx, requester, key)
+		return Request{}, false, err
 	}
 
-	return req, nil
+	s.cache.SetRequest(ctx, req)
+
+	return req, false, nil
 }
 
 func (s *Service) ListRequests(
@@ -77,10 +103,16 @@ func (s *Service) GetRequest(
 	ctx context.Context,
 	id, requester string,
 ) (Request, error) {
-	req, err := s.repo.FindRequest(ctx, id)
-	if err != nil {
-		return Request{}, err
+	req, hit := s.cache.Request(ctx, id)
+	if !hit {
+		var err error
+		req, err = s.repo.FindRequest(ctx, id)
+		if err != nil {
+			return Request{}, err
+		}
+		s.cache.SetRequest(ctx, req)
 	}
+
 	if req.Requester != requester {
 		return Request{}, apperror.NotFound("request not found")
 	}

@@ -67,6 +67,12 @@ func NewRequestHandler(svc *Service) *RequestHandler {
 }
 
 func (h *RequestHandler) Create(c *gin.Context) {
+	var header idempotencyHeader
+	if err := c.ShouldBindHeader(&header); err != nil {
+		response.Error(c, bind.Error(err))
+		return
+	}
+
 	var body createRequestBody
 	if err := c.ShouldBindJSON(&body); err != nil {
 		response.Error(c, bind.Error(err))
@@ -74,9 +80,14 @@ func (h *RequestHandler) Create(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	req, err := h.svc.CreateRequest(ctx, requester(ctx), body.lines())
+	req, replayed, err := h.svc.CreateRequest(ctx, requester(ctx), header.Key, body.lines())
 	if err != nil {
 		response.Error(c, err)
+		return
+	}
+
+	if replayed {
+		response.OK(c, toRequestResponse(req))
 		return
 	}
 

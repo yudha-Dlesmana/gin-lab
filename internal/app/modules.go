@@ -110,6 +110,7 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	exampleSvc := example.NewService(
 		example.NewRepository(c.gorm),
 		transaction.NewTx(c.gorm),
+		example.NewCache(c.redis, cfg.App.Name),
 	)
 
 	return modules{
