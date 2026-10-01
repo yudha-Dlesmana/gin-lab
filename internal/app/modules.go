@@ -16,6 +16,7 @@ import (
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/profiling"
 	"gin-boilerplate/internal/tracing"
+	"gin-boilerplate/internal/transaction"
 )
 
 type modules struct {
@@ -106,7 +107,10 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	healthSvc := health.NewService(checkers...)
 	profiling.Apply(cfg.Profiling)
 
-	exampleSvc := example.NewService(example.NewRepository(c.gorm))
+	exampleSvc := example.NewService(
+		example.NewRepository(c.gorm),
+		transaction.NewTx(c.gorm),
+	)
 
 	return modules{
 		admin: []router.Registrar{

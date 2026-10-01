@@ -6,14 +6,19 @@ import (
 	"github.com/rs/xid"
 
 	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/transaction"
 )
 
 type Service struct {
 	repo *Repository
+	tx   transaction.Tx
 }
 
-func NewService(repo *Repository) *Service {
-	return &Service{repo: repo}
+func NewService(repo *Repository, tx transaction.Tx) *Service {
+	return &Service{
+		repo: repo,
+		tx:   tx,
+	}
 }
 
 func (s *Service) ListResources(
@@ -41,16 +46,19 @@ func (s *Service) CreateRequest(
 		Currency:  currency,
 	}
 
-	for _, l := range mergeLines(lines) {
-		res, err := s.repo.Reserve(ctx, l.code, l.qty)
-		if err != nil {
-			return Request{}, err
+	err := s.tx.Run(ctx, func(ctx context.Context) error {
+		for _, l := range mergeLines(lines) {
+			res, err := s.repo.Reserve(ctx, l.code, l.qty)
+			if err != nil {
+				return err
+			}
+			req.RequestLines = append(req.RequestLines, newLine(res, l.qty))
 		}
-		req.RequestLines = append(req.RequestLines, newLine(res, l.qty))
-	}
-	req.AmountCents = requestTotal(req.RequestLines)
+		req.AmountCents = requestTotal(req.RequestLines)
 
-	if err := s.repo.CreateRequest(ctx, &req); err != nil {
+		return s.repo.CreateRequest(ctx, &req)
+	})
+	if err != nil {
 		return Request{}, err
 	}
 
