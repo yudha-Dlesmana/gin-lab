@@ -2,9 +2,10 @@ package example
 
 import (
 	"context"
-	"gin-boilerplate/internal/apperror"
 
 	"github.com/rs/xid"
+
+	"gin-boilerplate/internal/apperror"
 )
 
 type Service struct {
