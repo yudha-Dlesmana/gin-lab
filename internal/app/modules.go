@@ -77,7 +77,6 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	metricSvc.SetFeatureEnabled(metrics.FeatureTracing, tracing.Exporting(cfg.Tracing))
 
 	var publisher *messaging.Publisher
-	var consumer *messaging.Consumer
 	if c.rabbit != nil {
 		publisher = messaging.NewPublisher(
 			c.rabbit,
@@ -86,32 +85,35 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 			metricSvc,
 		)
 		a.closers = append(a.closers, publisher.Close)
-
-		if registered := messageHandlers(); len(registered) > 0 {
-			retryExchange, _ := messaging.RetryName(cfg.RabbitMQ)
-			consumer = messaging.NewConsumer(messaging.ConsumerOptions{
-				Conn:          c.rabbit,
-				Queue:         cfg.RabbitMQ.Queue,
-				Tag:           cfg.App.Name,
-				Prefetch:      cfg.RabbitMQ.Prefetch,
-				Handlers:      registered,
-				Recorder:      metricSvc,
-				Republisher:   publisher,
-				RetryExchange: retryExchange,
-				MaxAttempt:    cfg.RabbitMQ.MaxAttempts,
-				RetryDelay:    cfg.RabbitMQ.RetryDelay,
-			})
-		}
 	}
-
-	healthSvc := health.NewService(checkers...)
-	profiling.Apply(cfg.Profiling)
 
 	exampleSvc := example.NewService(
 		example.NewRepository(c.gorm),
 		transaction.NewTx(c.gorm),
 		example.NewCache(c.redis, cfg.App.Name),
+		publisher,
 	)
+
+	var consumer *messaging.Consumer
+	if c.rabbit != nil {
+		retryExchange, _ := messaging.RetryName(cfg.RabbitMQ)
+		consumer = messaging.NewConsumer(messaging.ConsumerOptions{
+			Conn:          c.rabbit,
+			Queue:         cfg.RabbitMQ.Queue,
+			Tag:           cfg.App.Name,
+			Prefetch:      cfg.RabbitMQ.Prefetch,
+			Handlers:      messageHandlers(exampleSvc),
+			Recorder:      metricSvc,
+			Republisher:   publisher,
+			RetryExchange: retryExchange,
+			MaxAttempt:    cfg.RabbitMQ.MaxAttempts,
+			RetryDelay:    cfg.RabbitMQ.RetryDelay,
+		})
+
+	}
+
+	healthSvc := health.NewService(checkers...)
+	profiling.Apply(cfg.Profiling)
 
 	return modules{
 		admin: []router.Registrar{
@@ -132,6 +134,10 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	}, nil
 }
 
-func messageHandlers() map[string]messaging.Handler {
-	return map[string]messaging.Handler{}
+func messageHandlers(svc *example.Service) map[string]messaging.Handler {
+	events := example.NewEventHandler(svc)
+
+	return map[string]messaging.Handler{
+		example.RoutingRequestCreated: events.RequestCreated,
+	}
 }
