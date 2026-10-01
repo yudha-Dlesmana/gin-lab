@@ -8,6 +8,7 @@ import (
 
 	"gin-boilerplate/internal/auth"
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/example"
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/router"
@@ -105,13 +106,18 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	healthSvc := health.NewService(checkers...)
 	profiling.Apply(cfg.Profiling)
 
+	exampleSvc := example.NewService(example.NewRepository(c.gorm))
+
 	return modules{
 		admin: []router.Registrar{
 			health.NewHandler(healthSvc),
 			metrics.NewHandler(metricSvc),
 			profiling.NewHandler(),
 		},
-		api:       []router.Registrar{},
+		api: []router.Registrar{
+			example.NewResourceHandler(exampleSvc),
+			example.NewRequestHandler(exampleSvc),
+		},
 		health:    healthSvc,
 		metrics:   metricSvc,
 		auth:      verifier,

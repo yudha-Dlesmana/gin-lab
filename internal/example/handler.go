@@ -114,7 +114,7 @@ func (h *RequestHandler) List(c *gin.Context) {
 
 func (h *RequestHandler) Get(c *gin.Context) {
 	ctx := c.Request.Context()
-	req, err := h.svc.GetRequest(ctx, requester(ctx), c.Param("id"))
+	req, err := h.svc.GetRequest(ctx, c.Param("id"), requester(ctx))
 	if err != nil {
 		response.Error(c, err)
 		return
