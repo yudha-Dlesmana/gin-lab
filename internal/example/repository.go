@@ -111,26 +111,6 @@ func (r *Repository) CreateRequest(
 	return nil
 }
 
-func (r *Repository) FindRequest(
-	ctx context.Context,
-	id string,
-) (Request, error) {
-	model := &Request{}
-	var result Request
-	query := r.conn(ctx, model)
-
-	err := query.
-		Preload("RequestLines", func(db *gorm.DB) *gorm.DB {
-			return db.Order("id")
-		}).
-		First(&result, "id = ?", id).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return Request{}, apperror.NotFound("request not found")
-	}
-
-	return result, err
-}
-
 func (r *Repository) ListRequests(
 	ctx context.Context,
 	requester string,
@@ -154,4 +134,24 @@ func (r *Repository) ListRequests(
 		Find(&result).Error
 
 	return result, total, err
+}
+
+func (r *Repository) FindRequest(
+	ctx context.Context,
+	id string,
+) (Request, error) {
+	model := &Request{}
+	var result Request
+	query := r.conn(ctx, model)
+
+	err := query.
+		Preload("RequestLines", func(db *gorm.DB) *gorm.DB {
+			return db.Order("id")
+		}).
+		First(&result, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Request{}, apperror.NotFound("request not found")
+	}
+
+	return result, err
 }
