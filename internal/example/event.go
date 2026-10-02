@@ -59,6 +59,9 @@ func (h *EventHandler) RequestCreated(ctx context.Context, m messaging.Message) 
 	if err := json.Unmarshal(m.Body, &e); err != nil {
 		return fmt.Errorf("%w: decode %s: %w", messaging.ErrPermanent, m.RoutingKey, err)
 	}
+	if e.RequestID == "" || e.IdempotencyKey == "" {
+		return fmt.Errorf("%w: %s without request_id or idempotency_key", messaging.ErrPermanent, m.RoutingKey)
+	}
 
 	err := h.svc.ProcessCreated(ctx, e)
 	if apperror.IsCode(err, apperror.CodeNotFound) {

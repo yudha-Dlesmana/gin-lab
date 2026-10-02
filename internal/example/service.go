@@ -2,6 +2,7 @@ package example
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 
@@ -17,7 +18,9 @@ type Service struct {
 	tx          transaction.Tx
 	cache       *Cache
 	publisher   *messaging.Publisher
+	gateway     *Gateway
 	noPublisher sync.Once
+	noGateway   sync.Once
 }
 
 func NewService(
@@ -25,12 +28,14 @@ func NewService(
 	tx transaction.Tx,
 	cache *Cache,
 	publisher *messaging.Publisher,
+	gateway *Gateway,
 ) *Service {
 	return &Service{
 		repo:      repo,
 		tx:        tx,
 		cache:     cache,
 		publisher: publisher,
+		gateway:   gateway,
 	}
 }
 
@@ -99,6 +104,48 @@ func (s *Service) CreateRequest(
 	return req, false, nil
 }
 
+func (s *Service) ProcessCreated(
+	ctx context.Context,
+	e requestCreated,
+) error {
+	req, err := s.repo.FindRequest(ctx, e.RequestID)
+	if err != nil {
+		return err
+	}
+	if req.Status != RequestStatusPending {
+		return nil
+	}
+	if s.gateway == nil {
+		s.noGateway.Do(func() {
+			slog.WarnContext(ctx, "settlement is not configured, request stay pending")
+		})
+		return nil
+	}
+	err = s.gateway.Settle(ctx, e.IdempotencyKey, settlementRequest{
+		RequestID:   req.ID,
+		Requester:   req.Requester,
+		AmountCents: req.AmountCents,
+		Currency:    req.Currency,
+	})
+
+	switch {
+	case err == nil:
+		_, err = s.repo.MarkStatus(ctx, req.ID, RequestStatusPending, RequestStatusSettled)
+	case errors.Is(err, errSettlementRejected):
+		slog.WarnContext(ctx, "settlement rejected the request, releasing its stock",
+			slog.String("example_request_id", req.ID),
+			slog.String("error", err.Error()))
+		err = s.fail(ctx, req)
+	}
+	if err != nil {
+		return err
+	}
+
+	s.cache.DropRequest(ctx, req.ID)
+
+	return nil
+}
+
 func (s *Service) ListRequests(
 	ctx context.Context,
 	requester string,
@@ -128,21 +175,6 @@ func (s *Service) GetRequest(
 	return req, nil
 }
 
-func (s *Service) ProcessCreated(ctx context.Context, e requestCreated) error {
-	req, err := s.repo.FindRequest(ctx, e.RequestID)
-	if err != nil {
-		return err
-	}
-	if req.Status != RequestStatusPending {
-		return nil
-	}
-
-	slog.InfoContext(ctx, "request is waiting for settlement",
-		slog.String("example_request_id", req.ID))
-
-	return nil
-}
-
 func (s *Service) publish(
 	ctx context.Context,
 	routingKey string, body any,
@@ -160,4 +192,18 @@ func (s *Service) publish(
 			slog.String("routing_key", routingKey),
 			slog.String("error", err.Error()))
 	}
+}
+
+func (s *Service) fail(
+	ctx context.Context,
+	req Request,
+) error {
+	return s.tx.Run(ctx, func(ctx context.Context) error {
+		changed, err := s.repo.MarkStatus(ctx, req.ID, RequestStatusPending, RequestStatusFailed)
+		if err != nil || !changed {
+			return err
+		}
+
+		return s.repo.Release(ctx, req.RequestLines)
+	})
 }

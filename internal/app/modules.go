@@ -12,6 +12,7 @@ import (
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/router"
+	"gin-boilerplate/internal/httpclient"
 	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/profiling"
@@ -86,12 +87,19 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 		)
 		a.closers = append(a.closers, publisher.Close)
 	}
+	var gateway *example.Gateway
+	if cfg.Settlement.URL != "" {
+		client := httpclient.New(cfg.Outbound, cfg.Settlement.URL)
+		a.closers = append(a.closers, client.Close)
+		gateway = example.NewGateway(client)
+	}
 
 	exampleSvc := example.NewService(
 		example.NewRepository(c.gorm),
 		transaction.NewTx(c.gorm),
 		example.NewCache(c.redis, cfg.App.Name),
 		publisher,
+		gateway,
 	)
 
 	var consumer *messaging.Consumer

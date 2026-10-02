@@ -86,9 +86,7 @@ func readers(t *testing.T, files []string, use *regexp.Regexp) []string {
 // the boilerplate ships for the first business module to pick up. Every entry has
 // to carry its reason, and the test below fails once one of them gains a reader,
 // so an exception cannot outlive the reason it was granted for.
-var unwired = map[string]string{
-	"Outbound": "internal/httpclient ships configured but has no caller until a module makes an outbound call",
-}
+var unwired = map[string]string{}
 
 func TestEverySectionOfConfigIsReadSomewhere(t *testing.T) {
 	root := moduleRoot(t)

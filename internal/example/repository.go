@@ -15,11 +15,16 @@ type Repository struct {
 	db *gorm.DB
 }
 
-func NewRepository(db *gorm.DB) *Repository {
+func NewRepository(
+	db *gorm.DB,
+) *Repository {
 	return &Repository{db: db}
 }
 
-func (r *Repository) conn(ctx context.Context, model any) *gorm.DB {
+func (r *Repository) conn(
+	ctx context.Context,
+	model any,
+) *gorm.DB {
 	return transaction.Conn(ctx, r.db).Model(model)
 }
 
@@ -154,4 +159,39 @@ func (r *Repository) FindRequest(
 	}
 
 	return result, err
+}
+
+func (r *Repository) MarkStatus(
+	ctx context.Context,
+	id string,
+	from, to RequestStatus,
+) (bool, error) {
+	model := &Request{}
+	query := r.conn(ctx, model)
+
+	res := query.
+		Where("id = ? AND STATUS = ?", id, from).
+		Update("status", to)
+
+	return res.RowsAffected == 1, res.Error
+
+}
+
+func (r *Repository) Release(
+	ctx context.Context,
+	lines []RequestLine,
+) error {
+	for _, l := range sortedByCode(lines) {
+		model := &Resource{}
+		query := r.conn(ctx, model)
+
+		err := query.
+			Where("code = ?", l.ResourceCode).
+			Update("available", gorm.Expr("available + ?", l.Qty)).Error
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

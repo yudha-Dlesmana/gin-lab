@@ -54,6 +54,15 @@ func requestTotal(lines []RequestLine) int64 {
 	return total
 }
 
+func sortedByCode(lines []RequestLine) []RequestLine {
+	out := slices.Clone(lines)
+	slices.SortFunc(out, func(a, b RequestLine) int {
+		return cmp.Compare(a.ResourceCode, b.ResourceCode)
+	})
+
+	return out
+}
+
 func (r *Request) cancellable() bool {
 	return r.Status == RequestStatusPending
 }
