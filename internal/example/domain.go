@@ -63,6 +63,10 @@ func sortedByCode(lines []RequestLine) []RequestLine {
 	return out
 }
 
+func receiptKey(requestID string) string {
+	return "receipts/" + requestID
+}
+
 func (r *Request) cancellable() bool {
 	return r.Status == RequestStatusPending
 }

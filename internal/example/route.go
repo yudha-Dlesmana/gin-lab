@@ -28,6 +28,8 @@ func (h *RequestHandler) RegisterRoutes(g *gin.RouterGroup) {
 	g.POST("", h.Create)
 	g.GET("", h.List)
 	g.GET("/:id", h.Get)
+	g.POST("/:id/receipt", h.UploadReceipt)
+	g.POST("/:id/cancel", h.Cancel)
 }
 
 func (h *RequestHandler) LimitedRoutes() map[string]middleware.RouteLimit {

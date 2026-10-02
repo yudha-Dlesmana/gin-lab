@@ -19,6 +19,15 @@ type eventLine struct {
 	Qty          int32  `json:"qty"`
 }
 
+func eventLines(lines []RequestLine) []eventLine {
+	out := make([]eventLine, 0, len(lines))
+	for _, l := range lines {
+		out = append(out, eventLine{ResourceCode: l.ResourceCode, Qty: l.Qty})
+	}
+
+	return out
+}
+
 type requestCreated struct {
 	RequestID      string      `json:"request_id"`
 	Requester      string      `json:"requester"`
@@ -37,13 +46,16 @@ func newRequestCreated(req Request, key string) requestCreated {
 	}
 }
 
-func eventLines(lines []RequestLine) []eventLine {
-	out := make([]eventLine, 0, len(lines))
-	for _, l := range lines {
-		out = append(out, eventLine{ResourceCode: l.ResourceCode, Qty: l.Qty})
-	}
+type requestCancelled struct {
+	RequestID string      `json:"request_id"`
+	Lines     []eventLine `json:"lines"`
+}
 
-	return out
+func newRequestCancelled(req Request) requestCancelled {
+	return requestCancelled{
+		RequestID: req.ID,
+		Lines:     eventLines(req.RequestLines),
+	}
 }
 
 type EventHandler struct {
@@ -54,7 +66,10 @@ func NewEventHandler(svc *Service) *EventHandler {
 	return &EventHandler{svc: svc}
 }
 
-func (h *EventHandler) RequestCreated(ctx context.Context, m messaging.Message) error {
+func (h *EventHandler) RequestCreated(
+	ctx context.Context,
+	m messaging.Message,
+) error {
 	var e requestCreated
 	if err := json.Unmarshal(m.Body, &e); err != nil {
 		return fmt.Errorf("%w: decode %s: %w", messaging.ErrPermanent, m.RoutingKey, err)
@@ -69,4 +84,19 @@ func (h *EventHandler) RequestCreated(ctx context.Context, m messaging.Message) 
 	}
 
 	return err
+}
+
+func (h *EventHandler) RequestCancelled(
+	ctx context.Context,
+	m messaging.Message,
+) error {
+	var e requestCancelled
+	if err := json.Unmarshal(m.Body, &e); err != nil {
+		return fmt.Errorf("%w: decode %s: %w", messaging.ErrPermanent, m.RoutingKey, err)
+	}
+
+	h.svc.ProcessCancelled(ctx, e)
+
+	return nil
+
 }

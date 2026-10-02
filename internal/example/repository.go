@@ -195,3 +195,13 @@ func (r *Repository) Release(
 
 	return nil
 }
+
+func (r *Repository) SetReceipt(
+	ctx context.Context,
+	id, key string,
+) error {
+	model := &Request{}
+	query := r.conn(ctx, model)
+
+	return query.Where("id = ?", id).Update("receipt_key", key).Error
+}

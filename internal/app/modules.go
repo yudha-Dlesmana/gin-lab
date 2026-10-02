@@ -100,6 +100,7 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 		example.NewCache(c.redis, cfg.App.Name),
 		publisher,
 		gateway,
+		example.NewStorage(c.minio, cfg.Minio.Bucket),
 	)
 
 	var consumer *messaging.Consumer
@@ -146,6 +147,7 @@ func messageHandlers(svc *example.Service) map[string]messaging.Handler {
 	events := example.NewEventHandler(svc)
 
 	return map[string]messaging.Handler{
-		example.RoutingRequestCreated: events.RequestCreated,
+		example.RoutingRequestCreated:   events.RequestCreated,
+		example.RoutingRequestCancelled: events.RequestCancelled,
 	}
 }

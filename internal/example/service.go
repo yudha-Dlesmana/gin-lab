@@ -3,8 +3,10 @@ package example
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/rs/xid"
 
@@ -12,6 +14,8 @@ import (
 	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/transaction"
 )
+
+const receiptURLTTL = 15 * time.Minute
 
 type Service struct {
 	repo        *Repository
@@ -21,6 +25,7 @@ type Service struct {
 	gateway     *Gateway
 	noPublisher sync.Once
 	noGateway   sync.Once
+	storage     *Storage
 }
 
 func NewService(
@@ -29,6 +34,7 @@ func NewService(
 	cache *Cache,
 	publisher *messaging.Publisher,
 	gateway *Gateway,
+	storage *Storage,
 ) *Service {
 	return &Service{
 		repo:      repo,
@@ -36,6 +42,7 @@ func NewService(
 		cache:     cache,
 		publisher: publisher,
 		gateway:   gateway,
+		storage:   storage,
 	}
 }
 
@@ -173,6 +180,83 @@ func (s *Service) GetRequest(
 	}
 
 	return req, nil
+}
+
+func (s *Service) UploadReceipt(
+	ctx context.Context,
+	id, requester string,
+	body io.Reader,
+	size int64,
+	contentType string,
+) (string, time.Time, error) {
+	req, err := s.GetRequest(ctx, id, requester)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+
+	key := receiptKey(req.ID)
+	if err := s.storage.Put(ctx, key, body, size, contentType); err != nil {
+		return "", time.Time{}, apperror.Unavailable("receipt storage is unavailable", err)
+	}
+	if err := s.repo.SetReceipt(ctx, req.ID, key); err != nil {
+		return "", time.Time{}, err
+	}
+	s.cache.DropRequest(ctx, req.ID)
+
+	url, err := s.storage.URL(ctx, key, receiptURLTTL)
+	if err != nil {
+		return "", time.Time{}, apperror.Unavailable("receipt storage is unavailable", err)
+	}
+
+	return url, time.Now().Add(receiptURLTTL), nil
+}
+
+func (s *Service) CancelRequest(
+	ctx context.Context,
+	id, requester string,
+) (Request, error) {
+	req, err := s.repo.FindRequest(ctx, id)
+	if err != nil {
+		return Request{}, err
+	}
+	if req.Requester != requester {
+		return Request{}, apperror.NotFound("request not found")
+	}
+	if !req.cancellable() {
+		return Request{}, apperror.Conflict("only a pending request can be cancelled")
+	}
+
+	err = s.tx.Run(ctx, func(ctx context.Context) error {
+		changed, err := s.repo.MarkStatus(ctx, req.ID, RequestStatusPending, RequestStatusCancelled)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			return apperror.Conflict("only a pending request can be cancelled")
+		}
+		return s.repo.Release(ctx, req.RequestLines)
+	})
+
+	if err != nil {
+		return Request{}, err
+	}
+
+	req.Status = RequestStatusCancelled
+	s.cache.DropRequest(ctx, req.ID)
+	s.publish(ctx, RoutingRequestCancelled, newRequestCancelled(req))
+
+	return req, nil
+}
+
+func (s *Service) ProcessCancelled(
+	ctx context.Context,
+	e requestCancelled,
+) {
+	s.cache.DropRequest(ctx, e.RequestID)
+
+	slog.InfoContext(ctx, "request cancelled",
+		slog.String("example_request_id", e.RequestID),
+		slog.Int("lines", len(e.Lines)))
 }
 
 func (s *Service) publish(
