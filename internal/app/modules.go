@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/go-redis/redis_rate/v10"
@@ -17,7 +18,6 @@ import (
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/profiling"
 	"gin-boilerplate/internal/tracing"
-	"gin-boilerplate/internal/transaction"
 )
 
 type modules struct {
@@ -87,21 +87,21 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 		)
 		a.closers = append(a.closers, publisher.Close)
 	}
-	var gateway *example.Gateway
+	var settlement *httpclient.Client
 	if cfg.Settlement.URL != "" {
-		client := httpclient.New(cfg.Outbound, cfg.Settlement.URL)
-		a.closers = append(a.closers, client.Close)
-		gateway = example.NewGateway(client)
+		settlement = httpclient.New(cfg.Outbound, cfg.Settlement.URL)
+		a.closers = append(a.closers, settlement.Close)
 	}
 
-	exampleSvc := example.NewService(
-		example.NewRepository(c.gorm),
-		transaction.NewTx(c.gorm),
-		example.NewCache(c.redis, cfg.App.Name),
-		publisher,
-		gateway,
-		example.NewStorage(c.minio, cfg.Minio.Bucket),
-	)
+	ex := example.New(example.Deps{
+		DB:         c.gorm,
+		Redis:      c.redis,
+		Minio:      c.minio,
+		Bucket:     cfg.Minio.Bucket,
+		Namespace:  cfg.App.Name,
+		Publisher:  publisher,
+		Settlement: settlement,
+	})
 
 	var consumer *messaging.Consumer
 	if c.rabbit != nil {
@@ -111,12 +111,15 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 			Queue:         cfg.RabbitMQ.Queue,
 			Tag:           cfg.App.Name,
 			Prefetch:      cfg.RabbitMQ.Prefetch,
-			Handlers:      messageHandlers(exampleSvc),
 			Recorder:      metricSvc,
 			Republisher:   publisher,
 			RetryExchange: retryExchange,
 			MaxAttempt:    cfg.RabbitMQ.MaxAttempts,
 			RetryDelay:    cfg.RabbitMQ.RetryDelay,
+
+			Handlers: mergeHandlers(
+				ex.MessageHandlers(),
+			),
 		})
 
 	}
@@ -130,10 +133,9 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 			metrics.NewHandler(metricSvc),
 			profiling.NewHandler(),
 		},
-		api: []router.Registrar{
-			example.NewResourceHandler(exampleSvc),
-			example.NewRequestHandler(exampleSvc),
-		},
+		api: slices.Concat(
+			ex.Registrars(),
+		),
 		health:    healthSvc,
 		metrics:   metricSvc,
 		auth:      verifier,
@@ -143,11 +145,15 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	}, nil
 }
 
-func messageHandlers(svc *example.Service) map[string]messaging.Handler {
-	events := example.NewEventHandler(svc)
-
-	return map[string]messaging.Handler{
-		example.RoutingRequestCreated:   events.RequestCreated,
-		example.RoutingRequestCancelled: events.RequestCancelled,
+func mergeHandlers(sets ...map[string]messaging.Handler) map[string]messaging.Handler {
+	out := make(map[string]messaging.Handler)
+	for _, set := range sets {
+		for key, h := range set {
+			if _, dup := out[key]; dup {
+				panic("messaging: routing key " + key + " has two handlers")
+			}
+			out[key] = h
+		}
 	}
+	return out
 }
