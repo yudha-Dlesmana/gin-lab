@@ -94,6 +94,9 @@ func (h *EventHandler) RequestCancelled(
 	if err := json.Unmarshal(m.Body, &e); err != nil {
 		return fmt.Errorf("%w: decode %s: %w", messaging.ErrPermanent, m.RoutingKey, err)
 	}
+	if e.RequestID == "" {
+		return fmt.Errorf("%w: %s without request_id", messaging.ErrPermanent, m.RoutingKey)
+	}
 
 	h.svc.ProcessCancelled(ctx, e)
 
