@@ -35,6 +35,10 @@ type gatewayObject struct {
 		InFlightReq *struct {
 			SourceCriterion *sourceCriterion `yaml:"sourceCriterion"`
 		} `yaml:"inFlightReq"`
+		ParentRefs []struct {
+			Name      string `yaml:"name"`
+			Namespace string `yaml:"namespace"`
+		} `yaml:"parentRefs"`
 		Rules []struct {
 			Filters []struct {
 				Type         string `yaml:"type"`

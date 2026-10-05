@@ -27,8 +27,9 @@ type secretFile struct {
 type serviceFile struct {
 	Spec struct {
 		Ports []struct {
-			Name string `yaml:"name"`
-			Port int    `yaml:"port"`
+			Name       string `yaml:"name"`
+			Port       int    `yaml:"port"`
+			TargetPort any    `yaml:"targetPort"`
 		} `yaml:"ports"`
 	} `yaml:"spec"`
 }
