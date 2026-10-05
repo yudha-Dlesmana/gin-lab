@@ -530,6 +530,49 @@ func TestTheAutoscalerRangeLeavesRoomToScale(t *testing.T) {
 	}
 }
 
+const (
+	postgresDefaultMaxConnections = 100
+	postgresSuperuserReserved     = 3
+)
+
+func TestTheConnectionPoolsFitPostgresAtMaxReplicas(t *testing.T) {
+	maxReplicas := autoscaler(t).Spec.MaxReplicas
+	local, _ := localConfig(t)
+	budget := postgresDefaultMaxConnections - postgresSuperuserReserved
+
+	for _, f := range []struct {
+		name string
+		data map[string]string
+	}{
+		{"configmap.yaml.example", manifestConfigMap(t)},
+		{"local/configmap.yaml", local},
+	} {
+		raw, ok := f.data["POSTGRES_MAX_OPEN_CONNECTIONS"]
+		if !ok {
+			t.Errorf("%s: POSTGRES_MAX_OPEN_CONNECTIONS is missing, so the pool size is a default "+
+				"nobody measured against max_connections", f.name)
+			continue
+		}
+		perPod, err := strconv.Atoi(raw)
+		if err != nil {
+			t.Errorf("%s: POSTGRES_MAX_OPEN_CONNECTIONS = %q is not an integer: %v", f.name, raw, err)
+			continue
+		}
+
+		need := maxReplicas*perPod + maxReplicas
+		if need > budget {
+			t.Errorf("%s: maxReplicas %d × POSTGRES_MAX_OPEN_CONNECTIONS %d + %d migrate "+
+				"connections = %d, over the %d a default Postgres admits (max_connections %d "+
+				"minus %d superuser slots). Under load the pools hold every slot they may, so "+
+				"the next pod's migrate init container is refused with `too many clients` and "+
+				"crash-loops: the replica the HPA added never serves, and the running pods "+
+				"answer 500 each time their pool tries to grow",
+				f.name, maxReplicas, perPod, maxReplicas, need, budget,
+				postgresDefaultMaxConnections, postgresSuperuserReserved)
+		}
+	}
+}
+
 // A Resource metric is computed against the sum of the pod's container requests. Without a
 // request for that resource the HPA has no denominator: it reports the metric as <unknown>,
 // sets ScalingActive=False, and never scales at all — in either direction.
