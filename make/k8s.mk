@@ -5,9 +5,9 @@ KUBECONFORM_CACHE := $(HOME)/.cache/kubeconform
 CLUSTER := gin-boilerplate
 METRICS_SERVER_VERSION := v0.9.0
 METRICS_SERVER_MANIFEST := https://github.com/kubernetes-sigs/metrics-server/releases/download/$(METRICS_SERVER_VERSION)/components.yaml
-GATEWAY_API_VERSION := v1.6.1
+GATEWAY_API_VERSION := v1.6.2
 GATEWAY_API_MANIFEST := https://github.com/kubernetes-sigs/gateway-api/releases/download/$(GATEWAY_API_VERSION)/standard-install.yaml
-TRAEFIK_CHART_VERSION := 41.6.0
+TRAEFIK_CHART_VERSION := 41.6.1
 PROMETHEUS_OPERATOR_VERSION := v0.94.0
 PROMETHEUS_OPERATOR_CRDS := https://github.com/prometheus-operator/prometheus-operator/releases/download/$(PROMETHEUS_OPERATOR_VERSION)/stripped-down-crds.yaml
 DEPLOY_IMAGE = $(shell awk '$$1=="image:" {print $$2; exit}' deploy/deployment.yaml)
