@@ -92,6 +92,15 @@ deploy-check:		## Apply deploy/, wait for the rollout, and reach the service thr
 						sleep 2; \
 					done; \
 					echo "the application never answered through the gateway" >&2; exit 1
+										@kubectl --context kind-$(CLUSTER) delete pod np-deny-check --ignore-not-found >/dev/null
+					@out=$$(kubectl --context kind-$(CLUSTER) run np-deny-check --image=$(DEPLOY_IMAGE) \
+							--restart=Never --rm -i --quiet --command -- \
+							wget -q -T 3 -O /dev/null http://gin-boilerplate:4041/api/v1/deploy-check 2>&1); \
+					case "$$out" in \
+						*"download timed out"*) echo "a pod outside the gateway was refused" ;; \
+						*) echo "a pod outside the gateway was not refused: $$out" >&2; exit 1 ;; \
+					esac
+
 
 
 cluster-down:		## Delete the local kind cluster
