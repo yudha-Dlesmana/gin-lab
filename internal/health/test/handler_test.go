@@ -57,6 +57,17 @@ func TestReadyMapsStatusToHTTPCode(t *testing.T) {
 			wantBody: StatusDown,
 		},
 		{
+			name: "an optional checker fails",
+			service: func() *Service {
+				return NewService(
+					&fakeChecker{name: "postgres"},
+					Optional(&fakeChecker{name: "redis", err: errors.New("down")}),
+				)
+			},
+			wantCode: http.StatusOK,
+			wantBody: StatusUp,
+		},
+		{
 			name: "draining",
 			service: func() *Service {
 				svc := NewService(&fakeChecker{name: "postgres"})

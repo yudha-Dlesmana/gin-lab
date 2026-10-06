@@ -253,6 +253,16 @@ func TestNewReachesEveryDependency(t *testing.T) {
 				"and readiness now answers up while that dependency is unwatched", name)
 		}
 	}
+
+	wantOptional := map[string]bool{"postgres": false, "redis": true, "rabbitmq": true, "minio": true}
+	for _, c := range report.Checks {
+		if want, ok := wantOptional[c.Name]; ok && c.Optional != want {
+			t.Errorf("%s: Optional = %v, want %v. Only postgres gates readiness: every route "+
+				"needs it. An outage of an optional dependency that gates readiness pulls every "+
+				"pod out of the Service at once, routes that never touch it included",
+				c.Name, c.Optional, want)
+		}
+	}
 }
 
 func TestShutdownReleasesEveryConnection(t *testing.T) {

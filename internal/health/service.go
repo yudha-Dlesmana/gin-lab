@@ -27,6 +27,10 @@ const (
 	StatusDraining = "draining"
 )
 
+type optionalChecker struct{ Checker }
+
+func Optional(c Checker) Checker { return optionalChecker{c} }
+
 type Service struct {
 	checkers []Checker
 	timeout  time.Duration
@@ -56,13 +60,14 @@ func (s *Service) Ready(ctx context.Context) Report {
 		go func(i int, c Checker) {
 			defer wg.Done()
 			results[i] = s.check(ctx, c)
+			_, results[i].Optional = c.(optionalChecker)
 		}(i, c)
 	}
 	wg.Wait()
 
 	report := Report{Status: StatusUp, Checks: results}
 	for _, r := range results {
-		if r.Status == StatusDown {
+		if r.Status == StatusDown && !r.Optional {
 			report.Status = StatusDown
 			break
 		}

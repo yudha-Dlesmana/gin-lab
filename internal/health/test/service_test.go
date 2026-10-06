@@ -99,6 +99,74 @@ func TestReadyReportsDownWhenAnyCheckerFails(t *testing.T) {
 	}
 }
 
+func checkNamed(t *testing.T, report Report, name string) Result {
+	t.Helper()
+
+	for _, c := range report.Checks {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("no check named %q in %+v: the wrapper hid the dependency's name", name, report.Checks)
+	return Result{}
+}
+
+func TestAnOptionalCheckerDownLeavesTheServiceReady(t *testing.T) {
+	captureLogs(t)
+
+	report := NewService(
+		&fakeChecker{name: "postgres"},
+		Optional(&fakeChecker{name: "redis", err: errors.New("connection refused")}),
+	).Ready(context.Background())
+
+	if report.Status != StatusUp {
+		t.Errorf("Status = %q, want %q: an optional dependency took every pod out of the "+
+			"Service, so routes that never touch it went down with it", report.Status, StatusUp)
+	}
+
+	redis := checkNamed(t, report, "redis")
+	if redis.Status != StatusDown || !redis.Optional {
+		t.Errorf("redis = %+v, want Status %q and Optional true: the outage must still show in "+
+			"the body even though it no longer gates readiness", redis, StatusDown)
+	}
+	if postgres := checkNamed(t, report, "postgres"); postgres.Optional {
+		t.Errorf("postgres reported Optional: a required check is marked as one that cannot " +
+			"fail the probe")
+	}
+}
+
+func TestARequiredCheckerDownStillMakesTheServiceUnready(t *testing.T) {
+	captureLogs(t)
+
+	report := NewService(
+		&fakeChecker{name: "postgres", err: errors.New("connection refused")},
+		Optional(&fakeChecker{name: "redis"}),
+	).Ready(context.Background())
+
+	if report.Status != StatusDown {
+		t.Errorf("Status = %q, want %q: a passing optional check masked a failing required one",
+			report.Status, StatusDown)
+	}
+}
+
+func TestAPanickingOptionalCheckerStaysOptional(t *testing.T) {
+	captureLogs(t)
+
+	report := NewService(
+		&fakeChecker{name: "postgres"},
+		Optional(&fakeChecker{name: "minio", panicWith: "nil client"}),
+	).Ready(context.Background())
+
+	if report.Status != StatusUp {
+		t.Errorf("Status = %q, want %q: the recover path rebuilt the result and dropped the "+
+			"optional mark, so a panic in an optional dependency gates readiness again",
+			report.Status, StatusUp)
+	}
+	if minio := checkNamed(t, report, "minio"); minio.Status != StatusDown || !minio.Optional {
+		t.Errorf("minio = %+v, want Status %q and Optional true", minio, StatusDown)
+	}
+}
+
 func TestAFailingCheckKeepsItsCauseOutOfTheResponse(t *testing.T) {
 	const secret = "dial tcp 10.4.2.9:6379: connection refused"
 
