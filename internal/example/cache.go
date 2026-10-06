@@ -53,6 +53,9 @@ func (c *Cache) Claim(
 	if err != nil {
 		return "", false, err
 	}
+	if existing == id {
+		return id, true, nil
+	}
 
 	return existing, false, nil
 }
