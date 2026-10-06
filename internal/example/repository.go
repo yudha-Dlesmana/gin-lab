@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"gin-boilerplate/internal/apperror"
 	"gin-boilerplate/internal/transaction"
 )
+
+const requestKeyIndex = "requests_requester_idempotency_key_uniq"
+
+var errKeyTaken = errors.New("idempotency key is taken")
 
 type Repository struct {
 	db *gorm.DB
@@ -93,11 +98,28 @@ func (r *Repository) CreateRequest(
 	req *Request,
 ) error {
 	modelRequest := &Request{}
+
+	err := r.conn(ctx, modelRequest).
+		Omit(clause.Associations).
+		Create(req).
+		Error
+	if isUniqueViolation(err, requestKeyIndex) {
+		return errKeyTaken
+	}
+
+	return err
+}
+
+func (r *Repository) CompleteRequest(
+	ctx context.Context,
+	req *Request,
+) error {
+	modelRequest := &Request{}
 	modelRequestLine := &RequestLine{}
 
 	if err := r.conn(ctx, modelRequest).
-		Omit(clause.Associations).
-		Create(req).
+		Where("id = ?", req.ID).
+		Update("amount_cents", req.AmountCents).
 		Error; err != nil {
 		return err
 	}
@@ -161,6 +183,26 @@ func (r *Repository) FindRequest(
 	return result, err
 }
 
+func (r *Repository) FindRequestByKey(
+	ctx context.Context,
+	requester, key string,
+) (Request, error) {
+	model := &Request{}
+	var result Request
+	query := r.conn(ctx, model)
+	err := query.
+		Preload("RequestLines", func(db *gorm.DB) *gorm.DB {
+			return db.Order("id")
+		}).
+		First(&result, "requester = ? AND idempotency_key = ?", requester, key).
+		Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Request{}, apperror.NotFound("request not found")
+	}
+	return result, err
+}
+
 func (r *Repository) MarkStatus(
 	ctx context.Context,
 	id string,
@@ -204,4 +246,9 @@ func (r *Repository) SetReceipt(
 	query := r.conn(ctx, model)
 
 	return query.Where("id = ?", id).Update("receipt_key", key).Error
+}
+
+func isUniqueViolation(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == constraint
 }

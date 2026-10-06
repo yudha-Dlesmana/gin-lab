@@ -65,30 +65,19 @@ func (s *Service) CreateRequest(
 	requester, key string,
 	lines []lineQty,
 ) (Request, bool, error) {
-	id, claimed, err := s.cache.Claim(ctx, requester, key, xid.New().String())
-	if err != nil {
-		return Request{}, false, apperror.Unavailable("idempotency store is unavailable", err)
-	}
-	if !claimed {
-		req, err := s.repo.FindRequest(ctx, id)
-		if apperror.IsCode(err, apperror.CodeNotFound) {
-			return Request{}, false, apperror.Conflict("a request with this idempotency-Key is still being processed")
-		}
-		if err != nil {
-			return Request{}, false, err
-		}
-
-		return req, true, nil
-	}
-
 	req := Request{
-		ID:        id,
-		Requester: requester,
-		Status:    RequestStatusPending,
-		Currency:  currency,
+		ID:             xid.New().String(),
+		Requester:      requester,
+		Status:         RequestStatusPending,
+		Currency:       currency,
+		IdempotencyKey: key,
 	}
 
-	err = s.tx.Run(ctx, func(ctx context.Context) error {
+	err := s.tx.Run(ctx, func(ctx context.Context) error {
+		if err := s.repo.CreateRequest(ctx, &req); err != nil {
+			return err
+		}
+
 		for _, l := range mergeLines(lines) {
 			res, err := s.repo.Reserve(ctx, l.code, l.qty)
 			if err != nil {
@@ -98,10 +87,17 @@ func (s *Service) CreateRequest(
 		}
 		req.AmountCents = requestTotal(req.RequestLines)
 
-		return s.repo.CreateRequest(ctx, &req)
+		return s.repo.CompleteRequest(ctx, &req)
 	})
+	if errors.Is(err, errKeyTaken) {
+		existing, err := s.repo.FindRequestByKey(ctx, requester, key)
+		if err != nil {
+			return Request{}, false, err
+		}
+		return existing, true, nil
+	}
+
 	if err != nil {
-		s.cache.Release(ctx, requester, key)
 		return Request{}, false, err
 	}
 

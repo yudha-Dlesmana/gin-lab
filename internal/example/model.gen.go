@@ -32,14 +32,15 @@ const (
 
 // Request mapped from table <requests>
 type Request struct {
-	ID          string        `gorm:"column:id;primaryKey" json:"id"`
-	Requester   string        `gorm:"column:requester;not null" json:"requester"`
-	Status      RequestStatus `gorm:"column:status;not null" json:"status"`
-	AmountCents int64         `gorm:"column:amount_cents;not null" json:"amount_cents"`
-	Currency    string        `gorm:"column:currency;not null" json:"currency"`
-	ReceiptKey  string        `gorm:"column:receipt_key;not null" json:"receipt_key"`
-	CreatedAt   time.Time     `gorm:"column:created_at;not null;default:now()" json:"created_at"`
-	UpdatedAt   time.Time     `gorm:"column:updated_at;not null;default:now()" json:"updated_at"`
+	ID             string        `gorm:"column:id;primaryKey" json:"id"`
+	Requester      string        `gorm:"column:requester;not null" json:"requester"`
+	Status         RequestStatus `gorm:"column:status;not null" json:"status"`
+	AmountCents    int64         `gorm:"column:amount_cents;not null" json:"amount_cents"`
+	Currency       string        `gorm:"column:currency;not null" json:"currency"`
+	ReceiptKey     string        `gorm:"column:receipt_key;not null" json:"receipt_key"`
+	CreatedAt      time.Time     `gorm:"column:created_at;not null;default:now()" json:"created_at"`
+	UpdatedAt      time.Time     `gorm:"column:updated_at;not null;default:now()" json:"updated_at"`
+	IdempotencyKey string        `gorm:"column:idempotency_key;not null" json:"idempotency_key"`
 
 	RequestLines []RequestLine `gorm:"foreignKey:RequestID;references:ID" json:"request_lines,omitzero"`
 }
