@@ -9,15 +9,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/golang-migrate/migrate/v4"
-	"github.com/golang-migrate/migrate/v4/source/iofs"
-
 	"gin-boilerplate/internal/app"
 	"gin-boilerplate/internal/config"
 	"gin-boilerplate/internal/logging"
 	"gin-boilerplate/migrations"
-
-	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 )
 
 var version = "dev"
@@ -97,36 +92,23 @@ func runServer(cfg config.Config) error {
 }
 
 func runMigrate(cfg config.Config) error {
-	src, err := iofs.New(migrations.FS, ".")
+	res, err := migrations.Apply(migrations.FS, cfg.Postgres.MigrateDSN())
 	if err != nil {
-		return fmt.Errorf("open migrations: %w", err)
+		return err
 	}
-	defer func() { _ = src.Close() }()
 
-	m, err := migrate.NewWithSourceInstance("iofs", src, cfg.Postgres.MigrateDSN())
-	if err != nil {
-		return fmt.Errorf("open migrator: %w", err)
-	}
-	defer func() { _, _ = m.Close() }()
-
-	switch err := m.Up(); {
-	case err == nil:
-	case errors.Is(err, migrate.ErrNoChange):
-		slog.Info("schema already up to date")
-		return nil
+	switch res.Outcome {
+	case migrations.UpToDate:
+		slog.Info("schema already up to date",
+			slog.Uint64("schema_version", uint64(res.Version)))
+	case migrations.SchemaAhead:
+		slog.Warn("schema is newer than this binary, leaving it as is",
+			slog.Uint64("schema_version", uint64(res.Version)),
+			slog.Uint64("binary_latest", uint64(res.Latest)))
 	default:
-		return fmt.Errorf("apply migrations: %w", err)
+		slog.Info("schema migrated",
+			slog.Uint64("schema_version", uint64(res.Version)))
 	}
-
-	applied, dirty, err := m.Version()
-	if err != nil {
-		return fmt.Errorf("read schema version: %w", err)
-	}
-
-	slog.Info("schema migrated",
-		slog.Uint64("schema_version", uint64(applied)),
-		slog.Bool("dirty", dirty),
-	)
 
 	return nil
 }
