@@ -194,7 +194,8 @@ func (r *Repository) FindRequestByKey(
 		Preload("RequestLines", func(db *gorm.DB) *gorm.DB {
 			return db.Order("id")
 		}).
-		First(&result, "requester = ? AND idempotency_key = ?", requester, key).
+		Where("requester = ? AND idempotency_key = ? AND idempotency_key <> ''", requester, key).
+		Take(&result).
 		Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
