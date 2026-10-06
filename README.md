@@ -39,7 +39,7 @@ Boilerplate untuk service RESTful di Go. Repositori ini menyediakan infrastruktu
 | `internal/tracing` | ekspor trace: memasang sampler dan propagator, menambahkan exporter OTLP/HTTP saat endpoint diisi, menghitung setiap span yang dikirim |
 | `internal/profiling` | pprof: melayani `net/http/pprof` di port admin, menerapkan rate profil yang dikonfigurasi |
 | `internal/logging` | setup log: memilih level dan format, memasang logger global, menambahkan request id dan trace id dari context |
-| `migrations` | riwayat skema: file SQL golang-migrate, di-embed ke binary |
+| `migrations` | riwayat skema: menyimpan file SQL golang-migrate, meng-embed-nya ke binary, menerapkannya lewat `Apply` tanpa menyentuh skema yang lebih baru |
 | `docs` | OpenAPI hasil generate: dibangun ulang dari anotasi swag, tidak pernah diedit tangan |
 | `deploy` | manifest Kubernetes: Deployment, Service, HTTPRoute dan Middleware Traefik, HPA, PDB, NetworkPolicy, PodMonitor, PrometheusRule; ConfigMap dan Secret disimpan sebagai contoh yang tidak di-track; `deploy/local` berisi config dan dependensi khusus kind |
 | `make` | target Makefile: dipecah per topik — go, db, docker, k8s, dev, ci; `make/scripts` berisi SQL dan awk untuk `generate-model` |
@@ -605,6 +605,16 @@ make migrate-up                 # CLI golang-migrate, untuk kerja lokal
 
 Keduanya menerapkan migrasi yang sama, tapi membacanya dari tempat berbeda: CLI dari file di `migrations/`, binary dari salinan yang di-embed saat build. Karena itu file `.sql` baru tidak terlihat oleh `./server migrate` sampai binary di-build ulang, dan init container hanya menerapkan apa yang ada saat image-nya dibangun. `./server migrate` memuat config yang sama dengan server, jadi init container di `deploy/deployment.yaml` memakai ulang `envFrom` yang identik — tidak ada DSN kedua yang bisa melenceng. DSN itu ditulis ulang ke skema `pgx5://` supaya golang-migrate menggerakkan database lewat driver pgx yang sama dengan aplikasi.
 
+`./server migrate` memanggil `migrations.Apply`, yang membandingkan versi skema di database dengan versi tertinggi yang di-embed sebelum menjalankan `Up`, lalu melaporkan satu dari tiga hasil:
+
+| Hasil | Log init container | Keluar |
+| --- | --- | --- |
+| `Migrated` | `schema migrated` | 0 |
+| `UpToDate` | `schema already up to date` | 0 |
+| `SchemaAhead` — skema lebih baru dari binary, dan tidak dirty | warn `schema is newer than this binary, leaving it as is`, dengan `schema_version` dan `binary_latest` | 0 |
+
+Tanpa pengecekan itu, image lama yang dijalankan di atas skema yang lebih baru gagal dengan `no migration found for version N`, dan init container-nya tidak pernah selesai. Migrasi yang hilang di bawah versi tertinggi tetap error: itu bukan skema yang lebih baru, melainkan file yang seharusnya ada. `migrations/test/apply_test.go` membuktikan ketiganya terhadap Postgres sungguhan.
+
 Membuat migrasi baru:
 
 ```sh
@@ -764,13 +774,15 @@ kubectl port-forward deploy/gin-boilerplate 4040:4040
 curl -s localhost:4040/health/ready | jq
 ```
 
+Selama rollout masih berjalan, `kubectl logs deploy/...` bisa memilih pod lama yang sedang terminating — outputnya menyebut `Found N pods, using pod/...` — jadi baca log dari pod hasil rollout dengan `kubectl logs <pod> -c migrate`.
+
 Rollback:
 
 ```sh
 kubectl rollout undo deploy/gin-boilerplate
 ```
 
-Migrasi tidak ikut di-rollback bersama Deployment. Tulis migrasi yang backward compatible — tambahkan kolom nullable dulu, hapus di rilis berikutnya — kalau rollback harus tetap aman.
+Migrasi tidak ikut di-rollback bersama Deployment. Init container image lama melihat skema yang lebih baru, menulis warning `schema is newer than this binary`, dan keluar 0 ([Migrasi](#migrasi)), jadi pod lama start di atas skema baru. Karena itu tulis migrasi yang backward compatible — tambahkan kolom nullable atau ber-default dulu, hapus di rilis berikutnya — supaya kode lama tetap bisa membaca dan menulis skema itu.
 
 `make manifests` memvalidasinya — kubeconform dalam mode strict terhadap skema Kubernetes 1.36.1 ditambah katalog CRD untuk PodMonitor dan PrometheusRule — dan CI juga menjalankannya. kubeconform menelusuri `deploy/` secara rekursif, jadi `deploy/local/` ikut tervalidasi. File `*.yaml.example` dialirkan lewat stdin karena kubeconform memilih file berdasarkan ekstensi; tanpa itu, kesalahan skema di template baru ketahuan saat `kubectl apply`.
 
