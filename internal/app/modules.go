@@ -49,7 +49,7 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 			return modules{}, fmt.Errorf("setup auth: %w", err)
 		}
 		a.closers = append(a.closers, v.Close)
-		checkers = append(checkers, v)
+		checkers = append(checkers, health.Optional(v))
 		verifier = v
 	}
 
