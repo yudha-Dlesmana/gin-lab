@@ -265,6 +265,45 @@ func TestNewReachesEveryDependency(t *testing.T) {
 	}
 }
 
+func TestJWKSIsReportedAsOptional(t *testing.T) {
+	ctx := context.Background()
+
+	jwks, _ := startJWKS(t)
+
+	cfg := live
+	cfg.Auth = config.AuthConfig{
+		Enabled:    true,
+		JWKSURL:    jwks,
+		Issuer:     testIssuer,
+		Audience:   testAud,
+		Algorithms: []string{"RS256"},
+	}
+
+	a, err := New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Shutdown(ctx) })
+
+	report := a.Health().Ready(ctx)
+	for _, c := range report.Checks {
+		if c.Name != "jwks" {
+			continue
+		}
+		if c.Status != health.StatusUp {
+			t.Errorf("jwks = %q, want up", c.Status)
+		}
+		if !c.Optional {
+			t.Errorf("jwks: Optional = false, want true. An identity provider outage would " +
+				"pull every pod out of the Service at once")
+		}
+
+		return
+	}
+	t.Fatalf("jwks never reported with auth enabled (checks: %+v): buildModules stopped "+
+		"registering the verifier's checker", report.Checks)
+}
+
 func TestShutdownReleasesEveryConnection(t *testing.T) {
 	ctx := context.Background()
 
