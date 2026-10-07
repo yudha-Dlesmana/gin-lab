@@ -720,12 +720,12 @@ Di kind (kindnet), pod yang *ingress*-nya diisolasi tidak pernah menerima REJECT
 
 `internal/config/test/networkpolicy_manifest_test.go` membaca manifest itu sebagai YAML dan memeriksa bahwa policy memilih pod Deployment, mengisolasi kedua arah, tidak punya aturan yang membuka segalanya, hanya menyebut port container, bisa dijangkau gateway, serta membuka *egress* ke setiap dependensi yang dikonfigurasi dan ke DNS di kedua protokol.
 
-`kind.yaml` memetakan port `80` milik node ke `4041` di host, dan melabeli node dengan `ingress-ready=true` lewat `nodes[].labels`, yang dipakai `nodeSelector` Traefik. Node image dipatok ke `kindest/node:v1.36.1` beserta digest-nya, dan cluster-nya bernama `gin-boilerplate` — nilai yang sama dengan `CLUSTER` di `make/k8s.mk`, jadi context-nya selalu `kind-gin-boilerplate`.
+`kind.yaml` memetakan port `80` milik node ke `4041` di host, dan melabeli node dengan `ingress-ready=true` lewat `nodes[].labels`, yang dipakai `nodeSelector` Traefik. Node image dipatok ke `kindest/node:v1.37.0` beserta digest-nya, dan cluster-nya bernama `gin-boilerplate` — nilai yang sama dengan `CLUSTER` di `make/k8s.mk`, jadi context-nya selalu `kind-gin-boilerplate`.
 
 Cluster lokal — `kind` dan `helm` dari `go install`, `kubectl` ikut bersama Docker Desktop:
 
 ```sh
-go install sigs.k8s.io/kind@v0.32.0
+go install sigs.k8s.io/kind@v0.33.0
 go install helm.sh/helm/v4/cmd/helm@v4.3.0
 make cluster-up     # buat cluster, lalu metrics-server, Gateway API + Traefik, dan CRD Prometheus Operator
 make image-load     # build image dengan tag yang disebut deployment.yaml, muat ke node
@@ -784,7 +784,7 @@ kubectl rollout undo deploy/gin-boilerplate
 
 Migrasi tidak ikut di-rollback bersama Deployment. Init container image lama melihat skema yang lebih baru, menulis warning `schema is newer than this binary`, dan keluar 0 ([Migrasi](#migrasi)), jadi pod lama start di atas skema baru. Karena itu tulis migrasi yang backward compatible — tambahkan kolom nullable atau ber-default dulu, hapus di rilis berikutnya — supaya kode lama tetap bisa membaca dan menulis skema itu. Terukur di kind: `kubectl rollout undo` dari rilis yang membawa migrasi 3 ke rilis yang hanya membawa 1–2 menghasilkan dua pod 1/1 dengan warning itu, dan GET serta POST dari kode lama tetap dijawab 200 dan 201 di atas skema versi 3. Image yang dibangun sebelum `migrations.Apply` ada tidak punya pengecekan ini: init container-nya berhenti di `no migration found for version 3` dan pod barunya tertahan di `Init:Error`, sementara *rolling update* menjaga pod lama tetap melayani sampai `kubectl rollout undo` berikutnya.
 
-`make manifests` memvalidasinya — kubeconform dalam mode strict terhadap skema Kubernetes 1.36.1 ditambah katalog CRD untuk PodMonitor dan PrometheusRule — dan CI juga menjalankannya. kubeconform menelusuri `deploy/` secara rekursif, jadi `deploy/local/` ikut tervalidasi. File `*.yaml.example` dialirkan lewat stdin karena kubeconform memilih file berdasarkan ekstensi; tanpa itu, kesalahan skema di template baru ketahuan saat `kubectl apply`.
+`make manifests` memvalidasinya — kubeconform dalam mode strict terhadap skema Kubernetes 1.37.0 ditambah katalog CRD untuk PodMonitor dan PrometheusRule — dan CI juga menjalankannya. kubeconform menelusuri `deploy/` secara rekursif, jadi `deploy/local/` ikut tervalidasi. File `*.yaml.example` dialirkan lewat stdin karena kubeconform memilih file berdasarkan ekstensi; tanpa itu, kesalahan skema di template baru ketahuan saat `kubectl apply`.
 
 ### Dependensi lokal
 
@@ -827,11 +827,11 @@ Yang disediakan [Dockerfile](Dockerfile): `alpine:3.24` dengan `ca-certificates`
 
 `make ci` menjalankan `check` → `test-race` → `lint` → `manifests` → `docs-check`. CI menjalankan pengecekan yang sama dengan tiga perbedaan: lint lewat `golangci-lint-action` alih-alih `make lint`, `docs-check` dan `manifests` bertukar tempat, dan CI lalu mem-build image tanpa push — langkah yang tidak dimiliki `make ci`.
 
-Job `cluster` mematok `kubectl` ke v1.36.1 lewat `azure/setup-kubectl` — kubectl bawaan runner bisa tertinggal lebih dari satu versi minor dari cluster — memasang kind v0.32.0, rilis yang menjadi pemilik digest node image di `kind.yaml`, dan Helm v4.3.0 lewat `azure/setup-helm` untuk chart Traefik. Job ini menjalankan empat target yang sama dengan cluster lokal, dalam urutan yang sama.
+Job `cluster` mematok `kubectl` ke v1.37.0 lewat `azure/setup-kubectl` — kubectl bawaan runner bisa tertinggal lebih dari satu versi minor dari cluster — memasang kind v0.33.0, rilis yang menjadi pemilik digest node image di `kind.yaml`, dan Helm v4.3.0 lewat `azure/setup-helm` untuk chart Traefik. Job ini menjalankan empat target yang sama dengan cluster lokal, dalam urutan yang sama.
 
 `docs-check` membuat ulang dengan `swag init` lalu menjalankan `git diff --exit-code docs/`, jadi ia gagal setiap kali `docs/` berbeda dari hasil anotasi — dokumen OpenAPI selalu berasal dari anotasi dan tidak pernah diedit tangan.
 
-`dependabot.yml` menaikkan tiga ekosistem setiap minggu: `gomod`, `github-actions`, dan `docker` (base image di `Dockerfile`). Sisanya manual, karena bukan manifest yang bisa dibaca Dependabot: versi tool yang ditulis di dalam langkah `run:` (`swag`, `kubeconform`, `govulncheck`), input `version:` milik `golangci-lint-action`, node image di `kind.yaml`, versi `kind`, `kubectl`, dan Helm di job `cluster`, `METRICS_SERVER_VERSION`, `GATEWAY_API_VERSION`, `TRAEFIK_CHART_VERSION`, dan `PROMETHEUS_OPERATOR_VERSION` di `make/k8s.mk`, image di `deploy/local/` (entri `docker` menunjuk ke `/`, tempat hanya `Dockerfile` berada), dan daftar `go install` di [Prasyarat](#prasyarat).
+`dependabot.yml` menaikkan tiga ekosistem setiap minggu: `gomod`, `github-actions`, dan `docker` (base image di `Dockerfile` dan node image di `kind.yaml`, keduanya di root). PR node image hanya mengganti baris `image:`; versi kind yang menjadi pemilik digest-nya, `kubectl` di job `cluster`, dan `KUBERNETES_VERSION` di `make/k8s.mk` harus dinaikkan bersamanya. Sisanya manual, karena bukan manifest yang bisa dibaca Dependabot: versi tool yang ditulis di dalam langkah `run:` (`swag`, `kubeconform`, `govulncheck`), input `version:` milik `golangci-lint-action`, versi `kind`, `kubectl`, dan Helm di job `cluster`, `METRICS_SERVER_VERSION`, `GATEWAY_API_VERSION`, `TRAEFIK_CHART_VERSION`, dan `PROMETHEUS_OPERATOR_VERSION` di `make/k8s.mk`, image di `deploy/local/` (entri `docker` hanya menunjuk ke `/`), dan daftar `go install` di [Prasyarat](#prasyarat).
 
 ---
 

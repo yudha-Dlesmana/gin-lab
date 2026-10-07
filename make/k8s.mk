@@ -1,6 +1,6 @@
 .PHONY: manifests cluster-up metrics-install gateway-install crds-install image-load local-up deploy-check cluster-down
 
-KUBERNETES_VERSION := 1.36.1
+KUBERNETES_VERSION := 1.37.0
 KUBECONFORM_CACHE := $(HOME)/.cache/kubeconform
 CLUSTER := gin-boilerplate
 METRICS_SERVER_VERSION := v0.9.0

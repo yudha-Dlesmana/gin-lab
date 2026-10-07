@@ -80,11 +80,11 @@ jobs:
           go-version-file: go.mod
       - uses: azure/setup-kubectl@v5
         with:
-          version: v1.36.1
+          version: v1.37.0
 
       - name: Install kind
         run: |
-          go install sigs.k8s.io/kind@v0.32.0
+          go install sigs.k8s.io/kind@v0.33.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - uses: azure/setup-helm@v5
