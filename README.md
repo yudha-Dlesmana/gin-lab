@@ -267,6 +267,8 @@ Aktif saat `AUTH_ENABLED=true`. Bearer token diverifikasi terhadap JWKS remote (
 
 Parser mewajibkan `exp` dan memberi toleransi 30 detik; JWKS diambil ulang setiap 15 menit.
 
+Setiap penolakan dihitung di `auth_rejections_total{reason}` dengan himpunan label tertutup — `missing`, `malformed`, `signature`, `audience`, `issuer`, `expired`, `other` — sehingga pengirim token sampah tidak bisa menumbuhkan cardinality. Sebab penolakan hanya ditulis ke log di level debug: token kedaluwarsa itu kejadian rutin, dan isinya berasal dari input yang dikendalikan pemanggil, jadi mencatatnya per request berarti menyerahkan volume log ke orang luar. Yang dijawab metrik ini adalah pertanyaan yang berbeda: apakah penolakannya massal dan seragam. Rasio `audience`, `issuer`, atau `signature` yang tinggi berarti konfigurasi token tidak cocok dengan issuer, bukan client yang nakal — dan itulah yang dialertkan. Kegagalan menjangkau identity provider tidak ikut dihitung: itu 503, bukan token yang ditolak.
+
 Route publik dideklarasikan oleh modul, bukan oleh router — lihat [Menambah modul](#menambah-modul).
 
 ### Rate limit
@@ -485,6 +487,7 @@ Exporter dibungkus sebuah counter: `tracing_spans_exported_total{result}` memisa
 | --- | --- | --- |
 | `http_request_duration_seconds` | `method`, `path`, `status` | histogram latensi request publik |
 | `http_requests_in_flight` | — | request yang sedang dilayani |
+| `auth_rejections_total` | `reason`: missing, malformed, signature, audience, issuer, expired, other | bearer token yang ditolak, per sebab |
 | `ratelimit_decisions_total` | `result`: allow, deny, error, canceled, skipped | keputusan limiter |
 | `ratelimit_degraded` | — | 1 selama limiter tidak bisa menjangkau Redis |
 | `tracing_span_recorded_total` | — | span yang selesai dicatat SDK, sebelum exporter |
@@ -495,7 +498,7 @@ Exporter dibungkus sebuah counter: `tracing_spans_exported_total{result}` memisa
 
 Label `path` membawa template route Gin, dan request yang tidak cocok dengan route mana pun dicatat sebagai `unmatched`, jadi pemindaian URL acak tidak bisa meledakkan cardinality. Request yang kehabisan waktu juga dicatat sebagai 504 di sini, sama dengan baris akses. Metrik berlabel `result` dan `feature` didaftarkan lebih dulu di 0 supaya `rate()` tidak buta di menit-menit pertama; histogram HTTP tidak, karena kombinasi `method`/`path`/`status` baru lahir bersama request pertama yang cocok.
 
-`app_feature_enabled` menjawab pertanyaan yang terus muncul di tengah insiden: apakah fitur ini benar-benar hidup di pod itu, atau config-nya salah? `deploy/prometheusrule.yaml` sudah membawa alert atas metrik-metrik ini — lebih dari 5% request dijawab 5xx, p99 latensi di atas 1 detik, fitur mati (`AuthDisabled`, `RateLimitDisabled`, `RedisDisabled`, `RabbitMQDisabled`, `MinioDisabled`), limiter yang tidak bisa menjangkau Redis, limiter yang error, limiter yang tidak menghitung apa pun padahal menyala, pod yang melayani trafik tanpa collector terkonfigurasi, ekspor span yang gagal, span yang dibuang sebelum sampai ke exporter, publish yang gagal, publish yang tidak bisa dirutekan, dan consumer yang terus melakukan dead-letter — `retried` tidak dihitung, karena pesan yang dijadwalkan ulang belum hilang.
+`app_feature_enabled` menjawab pertanyaan yang terus muncul di tengah insiden: apakah fitur ini benar-benar hidup di pod itu, atau config-nya salah? `deploy/prometheusrule.yaml` sudah membawa alert atas metrik-metrik ini — lebih dari 5% request dijawab 5xx, p99 latensi di atas 1 detik, sebagian besar trafik ditolak karena `aud`/`iss`/tanda tangan, fitur mati (`AuthDisabled`, `RateLimitDisabled`, `RedisDisabled`, `RabbitMQDisabled`, `MinioDisabled`), limiter yang tidak bisa menjangkau Redis, limiter yang error, limiter yang tidak menghitung apa pun padahal menyala, pod yang melayani trafik tanpa collector terkonfigurasi, ekspor span yang gagal, span yang dibuang sebelum sampai ke exporter, publish yang gagal, publish yang tidak bisa dirutekan, dan consumer yang terus melakukan dead-letter — `retried` tidak dihitung, karena pesan yang dijadwalkan ulang belum hilang.
 
 **pprof.** Selalu ada di port admin. `PPROF_BLOCK_PROFILE_RATE` dan `PPROF_MUTEX_PROFILE_FRACTION` default-nya 0 — mati — karena keduanya memakan biaya runtime. Keduanya diterapkan sekali saat boot, jadi menyalakan salah satunya berarti mengubah env dan me-restart pod, bukan membalik saklar di proses yang hidup; kembalikan ke 0 begitu investigasi selesai.
 
