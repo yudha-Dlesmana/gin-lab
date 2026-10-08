@@ -37,10 +37,10 @@ data:
   SHUTDOWN_TIMEOUT: "30s"
 
   AUTH_ENABLED: "true"
-  AUTH_JWKS_URL: "https://<IDP-HOST>/.well-known/jwks.json"
-  AUTH_ISSUER: "https://<IDP-HOST>/"
+  AUTH_JWKS_URL: "https://<KS-HOST>/realms/<REALM>/protocol/openid-connect/certs"
+  AUTH_ISSUER: "https://<KS-HOST>/realms/<REALM>"
   AUTH_AUDIENCE: "<API-AUDIENCE>"
-  AUTH_ALGORITHMS: "<ASYMMETRIC-ALGORITHM>"
+  AUTH_ALGORITHMS: "RS256"
 
   RATELIMIT_ENABLED: "true"
   RATELIMIT_RPS: "100"
