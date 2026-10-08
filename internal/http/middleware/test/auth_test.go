@@ -43,6 +43,23 @@ func serveAuth(
 	req *http.Request,
 ) (*httptest.ResponseRecorder, *handlerProbe) {
 	t.Helper()
+
+	rec, probe, _ := serveAuthRecorded(t, v, skip, req, nil)
+
+	return rec, probe
+}
+
+// serveAuthRecorded is serveAuth with the rejection recorder exposed. A nil recorder is passed
+// as a nil interface on purpose: handing over a typed nil pointer would make the nil check
+// inside Auth useless and panic on the first rejection.
+func serveAuthRecorded(
+	t *testing.T,
+	v Verifier,
+	skip func(c *gin.Context) bool,
+	req *http.Request,
+	rec AuthRecorder,
+) (*httptest.ResponseRecorder, *handlerProbe, *authRejections) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	probe := &handlerProbe{}
@@ -53,14 +70,16 @@ func serveAuth(
 	}
 
 	engine := gin.New()
-	engine.Use(RequestID(), Auth(v, skip))
+	engine.Use(RequestID(), Auth(v, skip, rec))
 	engine.GET("/api/v1/things", handler)
 	engine.GET("/", handler)
 
-	rec := httptest.NewRecorder()
-	engine.ServeHTTP(rec, req)
+	res := httptest.NewRecorder()
+	engine.ServeHTTP(res, req)
 
-	return rec, probe
+	counted, _ := rec.(*authRejections)
+
+	return res, probe, counted
 }
 
 func privateRequest(token string) *http.Request {

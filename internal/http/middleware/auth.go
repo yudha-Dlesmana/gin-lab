@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"gin-boilerplate/internal/apperror"
+	"gin-boilerplate/internal/auth"
 	"gin-boilerplate/internal/http/reqctx"
 	"gin-boilerplate/internal/http/response"
 )
@@ -21,8 +22,17 @@ const (
 type Verifier interface {
 	Verify(ctx context.Context, token string) (string, error)
 }
+type AuthRecorder interface {
+	AuthRejected(reason string)
+}
+type nopAuthRecorder struct{}
 
-func Auth(v Verifier, skip func(c *gin.Context) bool) gin.HandlerFunc {
+func (nopAuthRecorder) AuthRejected(string) {}
+
+func Auth(v Verifier, skip func(c *gin.Context) bool, rec AuthRecorder) gin.HandlerFunc {
+	if rec == nil {
+		rec = nopAuthRecorder{}
+	}
 	return func(c *gin.Context) {
 		if skip != nil && skip(c) {
 			c.Next()
@@ -32,6 +42,7 @@ func Auth(v Verifier, skip func(c *gin.Context) bool) gin.HandlerFunc {
 
 		raw, ok := bearer(c.GetHeader(HeaderAuthorization))
 		if !ok {
+			rec.AuthRejected(auth.ReasonMissing)
 			response.Error(c, apperror.Unauthorized("a bearer token is required"))
 
 			return
@@ -46,7 +57,7 @@ func Auth(v Verifier, skip func(c *gin.Context) bool) gin.HandlerFunc {
 
 				return
 			}
-
+			rec.AuthRejected(auth.Reason(err))
 			slog.DebugContext(ctx, "token rejected",
 				slog.String("route", c.FullPath()),
 				slog.String("error", err.Error()),

@@ -64,7 +64,7 @@ func alertedFeatures(t *testing.T) map[string]bool {
 
 // appMetric matches the metric names this service owns. Every PromQL function and keyword in
 // the rule file is a bare word or carries no prefix of ours, so nothing else can match.
-var appMetric = regexp.MustCompile(`\b(?:app|http|ratelimit|tracing|messaging)_[a-z_]+\b`)
+var appMetric = regexp.MustCompile(`\b(?:app|auth|http|ratelimit|tracing|messaging)_[a-z_]+\b`)
 
 // alertedMetrics exist to be alerted on. Nobody reads a counter of refused exports or
 // dead-lettered messages by hand: the series is published, and a rule is what turns it into
@@ -76,6 +76,7 @@ var alertedMetrics = []string{
 	"tracing_spans_exported_total",
 	"messaging_published_total",
 	"messaging_consumed_total",
+	"auth_rejections_total",
 }
 
 // exposedMetrics gathers what a pod publishes once it is serving. The request matters: a Vec

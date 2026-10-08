@@ -28,6 +28,16 @@ spec:
             severity: warning
           annotations:
             summary: "{{ $labels.pod }} takes longer than 1s for its slowest 1% of requests"
+        - alert: AuthRejectingMostTraffic
+          expr: |
+            sum by (pod) (rate(auth_rejections_total{reason=~"audience|issuer|signature"}[5m]))
+              / sum by (pod) (rate(http_request_duration_seconds_count[5m])) > 0.1
+              and on(pod) sum by (pod) (rate(http_request_duration_seconds_count[5m])) > 0.1
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }} rejects most of its traffic on audience, issuer or signature - the token configuration does not match the issuer"
 
     - name: gin-boilerplate.features
       rules:

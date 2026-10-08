@@ -68,7 +68,11 @@ func newEngine(opts Options) (*gin.Engine, error) {
 	}
 	mw = append(mw, middleware.Recovery())
 	if opts.Auth != nil {
-		mw = append(mw, middleware.Auth(opts.Auth, skipAuth(public)))
+		var rec middleware.AuthRecorder
+		if opts.Metrics != nil {
+			rec = opts.Metrics
+		}
+		mw = append(mw, middleware.Auth(opts.Auth, skipAuth(public), rec))
 	}
 	if opts.RateLimit != nil {
 		rl := *opts.RateLimit

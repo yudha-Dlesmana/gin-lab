@@ -8,16 +8,17 @@ import (
 const unmatched = "unmatched"
 
 type Metrics struct {
-	registry      *prometheus.Registry
-	duration      *prometheus.HistogramVec
-	inFlight      prometheus.Gauge
-	rlDecisions   *prometheus.CounterVec
-	rlDegraded    prometheus.Gauge
-	traceSpans    *prometheus.CounterVec
-	traceRecorded prometheus.Counter
-	features      *prometheus.GaugeVec
-	published     *prometheus.CounterVec
-	consumed      *prometheus.CounterVec
+	registry       *prometheus.Registry
+	duration       *prometheus.HistogramVec
+	inFlight       prometheus.Gauge
+	rlDecisions    *prometheus.CounterVec
+	rlDegraded     prometheus.Gauge
+	traceSpans     *prometheus.CounterVec
+	traceRecorded  prometheus.Counter
+	features       *prometheus.GaugeVec
+	published      *prometheus.CounterVec
+	consumed       *prometheus.CounterVec
+	authRejections *prometheus.CounterVec
 }
 
 func New() *Metrics {
@@ -78,6 +79,13 @@ func New() *Metrics {
 			},
 			[]string{"result"},
 		),
+		authRejections: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "auth_rejections_total",
+				Help: "Bearer tokens rejected by reason",
+			},
+			[]string{"reason"},
+		),
 	}
 	m.registry.MustRegister(
 		collectors.NewGoCollector(),
@@ -91,11 +99,14 @@ func New() *Metrics {
 		m.traceRecorded,
 		m.published,
 		m.consumed,
+		m.authRejections,
 	)
 	for _, f := range allFeatures {
 		m.features.WithLabelValues(string(f)).Set(0)
 	}
-	for _, result := range []string{"allow", "deny", "error", "canceled", "skipped"} {
+	for _, result := range []string{
+		"allow", "deny", "error", "canceled", "skipped",
+	} {
 		m.rlDecisions.WithLabelValues(result)
 	}
 	for _, result := range []string{"ok", "error"} {
@@ -106,6 +117,11 @@ func New() *Metrics {
 	}
 	for _, result := range []string{"handled", "unhandled", "rejected", "retried"} {
 		m.consumed.WithLabelValues(result)
+	}
+	for _, reason := range []string{
+		"missing", "malformed", "signature", "audience", "issuer", "expired", "other",
+	} {
+		m.authRejections.WithLabelValues(reason)
 	}
 
 	return m
