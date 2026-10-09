@@ -2,15 +2,18 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/go-redis/redis_rate/v10"
 
 	"gin-boilerplate/internal/auth"
 	"gin-boilerplate/internal/config"
+	"gin-boilerplate/internal/example"
 	"gin-boilerplate/internal/health"
 	"gin-boilerplate/internal/http/middleware"
 	"gin-boilerplate/internal/http/router"
+	"gin-boilerplate/internal/httpclient"
 	"gin-boilerplate/internal/messaging"
 	"gin-boilerplate/internal/metrics"
 	"gin-boilerplate/internal/profiling"
@@ -75,7 +78,6 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	metricSvc.SetFeatureEnabled(metrics.FeatureTracing, tracing.Exporting(cfg.Tracing))
 
 	var publisher *messaging.Publisher
-	var consumer *messaging.Consumer
 	if c.rabbit != nil {
 		publisher = messaging.NewPublisher(
 			c.rabbit,
@@ -84,22 +86,42 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 			metricSvc,
 		)
 		a.closers = append(a.closers, publisher.Close)
+	}
+	var settlement *httpclient.Client
+	if cfg.Settlement.URL != "" {
+		settlement = httpclient.New(cfg.Outbound, cfg.Settlement.URL)
+		a.closers = append(a.closers, settlement.Close)
+	}
 
-		if registered := messageHandlers(); len(registered) > 0 {
-			retryExchange, _ := messaging.RetryName(cfg.RabbitMQ)
-			consumer = messaging.NewConsumer(messaging.ConsumerOptions{
-				Conn:          c.rabbit,
-				Queue:         cfg.RabbitMQ.Queue,
-				Tag:           cfg.App.Name,
-				Prefetch:      cfg.RabbitMQ.Prefetch,
-				Handlers:      registered,
-				Recorder:      metricSvc,
-				Republisher:   publisher,
-				RetryExchange: retryExchange,
-				MaxAttempt:    cfg.RabbitMQ.MaxAttempts,
-				RetryDelay:    cfg.RabbitMQ.RetryDelay,
-			})
-		}
+	ex := example.New(example.Deps{
+		DB:         c.gorm,
+		Redis:      c.redis,
+		Minio:      c.minio,
+		Bucket:     cfg.Minio.Bucket,
+		Namespace:  cfg.App.Name,
+		Publisher:  publisher,
+		Settlement: settlement,
+	})
+
+	var consumer *messaging.Consumer
+	if c.rabbit != nil {
+		retryExchange, _ := messaging.RetryName(cfg.RabbitMQ)
+		consumer = messaging.NewConsumer(messaging.ConsumerOptions{
+			Conn:          c.rabbit,
+			Queue:         cfg.RabbitMQ.Queue,
+			Tag:           cfg.App.Name,
+			Prefetch:      cfg.RabbitMQ.Prefetch,
+			Recorder:      metricSvc,
+			Republisher:   publisher,
+			RetryExchange: retryExchange,
+			MaxAttempt:    cfg.RabbitMQ.MaxAttempts,
+			RetryDelay:    cfg.RabbitMQ.RetryDelay,
+
+			Handlers: mergeHandlers(
+				ex.MessageHandlers(),
+			),
+		})
+
 	}
 
 	healthSvc := health.NewService(checkers...)
@@ -111,7 +133,9 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 			metrics.NewHandler(metricSvc),
 			profiling.NewHandler(),
 		},
-		api:       []router.Registrar{},
+		api: slices.Concat(
+			ex.Registrars(),
+		),
 		health:    healthSvc,
 		metrics:   metricSvc,
 		auth:      verifier,
@@ -121,6 +145,15 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	}, nil
 }
 
-func messageHandlers() map[string]messaging.Handler {
-	return map[string]messaging.Handler{}
+func mergeHandlers(sets ...map[string]messaging.Handler) map[string]messaging.Handler {
+	out := make(map[string]messaging.Handler)
+	for _, set := range sets {
+		for key, h := range set {
+			if _, dup := out[key]; dup {
+				panic("messaging: routing key " + key + " has two handlers")
+			}
+			out[key] = h
+		}
+	}
+	return out
 }

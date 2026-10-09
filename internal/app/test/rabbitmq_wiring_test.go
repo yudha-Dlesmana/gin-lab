@@ -102,13 +102,13 @@ func TestAPublisherIsBuiltAsSoonAsThereIsABroker(t *testing.T) {
 	}
 }
 
-func TestAConsumerIsNotStartedWithNothingToHandle(t *testing.T) {
+func TestAConsumerIsStartedForTheEventsThisServicePublishes(t *testing.T) {
 	mod := buildWith(t, NewConnections(ConnSpec{Rabbit: messaging.New(messaging.Options{})}))
 
-	if mod.Consumer() != nil {
-		t.Error("a consumer was built with an empty handler map: it would subscribe to the " +
-			"queue and dead-letter every message that arrives, filling the DLQ with work that " +
-			"is merely unregistered yet")
+	if mod.Consumer() == nil {
+		t.Error("no consumer with a broker connected: the queue is bound to every routing key, " +
+			"so each request.created this service publishes would sit there with nobody to " +
+			"handle it")
 	}
 }
 

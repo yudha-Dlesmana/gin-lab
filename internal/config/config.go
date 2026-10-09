@@ -24,19 +24,20 @@ const (
 )
 
 type Config struct {
-	App       AppConfig
-	Startup   StartupConfig
-	Shutdown  ShutdownConfig
-	Http      HttpConfig
-	Outbound  OutboundConfig
-	Tracing   TracingConfig
-	Profiling ProfilingConfig
-	Auth      AuthConfig
-	RateLimit RateLimitConfig
-	Postgres  PostgresConfig
-	Redis     RedisConfig
-	RabbitMQ  RabbitConfig
-	Minio     MinioConfig
+	App        AppConfig
+	Startup    StartupConfig
+	Shutdown   ShutdownConfig
+	Http       HttpConfig
+	Outbound   OutboundConfig
+	Settlement SettlementConfig
+	Tracing    TracingConfig
+	Profiling  ProfilingConfig
+	Auth       AuthConfig
+	RateLimit  RateLimitConfig
+	Postgres   PostgresConfig
+	Redis      RedisConfig
+	RabbitMQ   RabbitConfig
+	Minio      MinioConfig
 }
 
 type AppConfig struct {
@@ -70,6 +71,9 @@ type OutboundConfig struct {
 	RetryBaseDelay  time.Duration `mapstructure:"OUTBOUND_RETRY_BASE_DELAY" validate:"required,gtedur=10ms"`
 	BreakerFailures uint32        `mapstructure:"OUTBOUND_BREAKER_FAILURES" validate:"gte=1"`
 	BreakerReset    time.Duration `mapstructure:"OUTBOUND_BREAKER_RESET" validate:"required,gtedur=1s"`
+}
+type SettlementConfig struct {
+	URL string `mapstructure:"SETTLEMENT_URL" validate:"omitempty,http_url"`
 }
 type TracingConfig struct {
 	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"omitempty,http_url"`
@@ -359,6 +363,9 @@ func Load(version string) (Config, error) {
 			RetryBaseDelay:  vi.GetDuration("OUTBOUND_RETRY_BASE_DELAY"),
 			BreakerFailures: vi.GetUint32("OUTBOUND_BREAKER_FAILURES"),
 			BreakerReset:    vi.GetDuration("OUTBOUND_BREAKER_RESET"),
+		},
+		Settlement: SettlementConfig{
+			URL: vi.GetString("SETTLEMENT_URL"),
 		},
 		Profiling: ProfilingConfig{
 			BlockProfileRate:     vi.GetInt("PPROF_BLOCK_PROFILE_RATE"),

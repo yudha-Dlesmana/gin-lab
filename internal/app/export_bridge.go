@@ -94,3 +94,7 @@ func (m modules) Health() *health.Service         { return m.health }
 func (m modules) Metrics() *metrics.Metrics       { return m.metrics }
 func (m modules) Publisher() *messaging.Publisher { return m.publisher }
 func (m modules) Consumer() *messaging.Consumer   { return m.consumer }
+
+func MergeHandler(sets ...map[string]messaging.Handler) map[string]messaging.Handler {
+	return mergeHandlers(sets...)
+}
