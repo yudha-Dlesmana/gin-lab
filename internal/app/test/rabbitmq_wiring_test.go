@@ -102,6 +102,7 @@ func TestAPublisherIsBuiltAsSoonAsThereIsABroker(t *testing.T) {
 	}
 }
 
+// scaffold:drop-begin
 func TestAConsumerIsStartedForTheEventsThisServicePublishes(t *testing.T) {
 	mod := buildWith(t, NewConnections(ConnSpec{Rabbit: messaging.New(messaging.Options{})}))
 
@@ -111,6 +112,8 @@ func TestAConsumerIsStartedForTheEventsThisServicePublishes(t *testing.T) {
 			"handle it")
 	}
 }
+
+// scaffold:drop-end
 
 func TestThePublisherIsClosedOnShutdown(t *testing.T) {
 	gin.SetMode(gin.TestMode)

@@ -87,6 +87,7 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 		)
 		a.closers = append(a.closers, publisher.Close)
 	}
+	// scaffold:drop-begin
 	var settlement *httpclient.Client
 	if cfg.Settlement.URL != "" {
 		settlement = httpclient.New(cfg.Outbound, cfg.Settlement.URL)
@@ -102,27 +103,16 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 		Publisher:  publisher,
 		Settlement: settlement,
 	})
+	// scaffold:drop-end
 
-	var consumer *messaging.Consumer
-	if c.rabbit != nil {
-		retryExchange, _ := messaging.RetryName(cfg.RabbitMQ)
-		consumer = messaging.NewConsumer(messaging.ConsumerOptions{
-			Conn:          c.rabbit,
-			Queue:         cfg.RabbitMQ.Queue,
-			Tag:           cfg.App.Name,
-			Prefetch:      cfg.RabbitMQ.Prefetch,
-			Recorder:      metricSvc,
-			Republisher:   publisher,
-			RetryExchange: retryExchange,
-			MaxAttempt:    cfg.RabbitMQ.MaxAttempts,
-			RetryDelay:    cfg.RabbitMQ.RetryDelay,
-
-			Handlers: mergeHandlers(
-				ex.MessageHandlers(),
-			),
-		})
-
-	}
+	consumer := newConsumer(
+		c, cfg, metricSvc, publisher,
+		mergeHandlers(
+			// scaffold:drop-begin
+			ex.MessageHandlers(),
+			// scaffold:drop-end
+		),
+	)
 
 	healthSvc := health.NewService(checkers...)
 	profiling.Apply(cfg.Profiling)
@@ -134,7 +124,10 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 			profiling.NewHandler(),
 		},
 		api: slices.Concat(
+			[]router.Registrar{},
+			// scaffold:drop-begin
 			ex.Registrars(),
+			// scaffold:drop-end
 		),
 		health:    healthSvc,
 		metrics:   metricSvc,
@@ -145,7 +138,37 @@ func (a *App) buildModules(c *connections, cfg config.Config, metricSvc *metrics
 	}, nil
 }
 
-func mergeHandlers(sets ...map[string]messaging.Handler) map[string]messaging.Handler {
+func newConsumer(
+	c *connections,
+	cfg config.Config,
+	rec *metrics.Metrics,
+	pub *messaging.Publisher,
+	handler map[string]messaging.Handler,
+) *messaging.Consumer {
+	if c.rabbit == nil || len(handler) == 0 {
+		return nil
+	}
+	retryExchange, _ := messaging.RetryName(cfg.RabbitMQ)
+	return messaging.NewConsumer(
+		messaging.ConsumerOptions{
+			Conn:          c.rabbit,
+			Queue:         cfg.RabbitMQ.Queue,
+			Tag:           cfg.App.Name,
+			Prefetch:      cfg.RabbitMQ.Prefetch,
+			Recorder:      rec,
+			Republisher:   pub,
+			RetryExchange: retryExchange,
+			MaxAttempt:    cfg.RabbitMQ.MaxAttempts,
+			RetryDelay:    cfg.RabbitMQ.RetryDelay,
+			Handlers:      handler,
+		},
+	)
+
+}
+
+func mergeHandlers(
+	sets ...map[string]messaging.Handler,
+) map[string]messaging.Handler {
 	out := make(map[string]messaging.Handler)
 	for _, set := range sets {
 		for key, h := range set {
