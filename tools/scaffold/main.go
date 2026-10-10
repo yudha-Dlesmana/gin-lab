@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,9 +15,13 @@ import (
 	"strings"
 
 	"golang.org/x/mod/module"
+	"golang.org/x/tools/imports"
 )
 
 const sourceModule = "gin-boilerplate"
+
+//go:embed placeholder/*.sql
+var placeholder embed.FS
 
 var nameRe = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
@@ -78,11 +84,14 @@ func run(o options) error {
 		return err
 	}
 	for _, rel := range files {
+		if dropped(rel) {
+			continue
+		}
 		if err := copyFile(o.src, o.out, rel); err != nil {
 			return err
 		}
 	}
-	return nil
+	return writePlaceholder(o.out)
 }
 
 func sourceFiles(src string) ([]string, error) {
@@ -114,8 +123,101 @@ func copyFile(src, out, rel string) error {
 		return err
 	}
 	to := filepath.Join(out, rel)
+
+	data, err = transform(to, rel, data)
+	if err != nil {
+		return err
+	}
+
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
 	}
 	return os.WriteFile(to, data, info.Mode().Perm())
+}
+
+func dropped(rel string) bool {
+	switch {
+	case strings.HasPrefix(rel, "internal/example/"):
+		return true
+	case filepath.Dir(rel) == "migrations" && strings.HasSuffix(rel, ".sql"):
+		return true
+	case rel == "cmd/server/test/scaffold_markers_test.go":
+		return true
+	}
+	return false
+}
+
+func writePlaceholder(out string) error {
+	entries, err := placeholder.ReadDir("placeholder")
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		data, err := placeholder.ReadFile("placeholder/" + e.Name())
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(out, "migrations", e.Name()), data, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func transform(to, rel string, data []byte) ([]byte, error) {
+	if !bytes.Contains(data, []byte("scaffold:")) {
+		return data, nil
+	}
+	leader := "#"
+	if strings.HasSuffix(rel, ".go") {
+		leader = "//"
+	}
+	out, err := applyMarkers(data, leader)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", rel, err)
+	}
+	if strings.HasSuffix(rel, ".go") && !bytes.Equal(out, data) {
+		out, err = imports.Process(to, out, &imports.Options{Comments: true, TabIndent: true, TabWidth: 8})
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", rel, err)
+		}
+	}
+	return out, nil
+}
+
+func applyMarkers(data []byte, leader string) ([]byte, error) {
+	begin := leader + " scaffold:drop-begin"
+	end := leader + " scaffold:drop-end"
+	keep := leader + " scaffold:keep "
+
+	var out bytes.Buffer
+	openedAt := 0
+	for i, line := range strings.SplitAfter(string(data), "\n") {
+		n := i + 1
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case trimmed == begin:
+			if openedAt != 0 {
+				return nil, fmt.Errorf("line %d: drop begin inside the region opened at line %d", n, openedAt)
+			}
+			openedAt = n
+		case trimmed == end:
+			if openedAt == 0 {
+				return nil, fmt.Errorf("line %d: drop-end without a drop-begin", n)
+			}
+			openedAt = 0
+		case openedAt != 0:
+		case strings.HasPrefix(trimmed, keep):
+			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+			out.WriteString(indent + strings.TrimPrefix(trimmed, keep) + "\n")
+		default:
+			out.WriteString(line)
+		}
+	}
+
+	if openedAt != 0 {
+		return nil, fmt.Errorf("line %d: drop-begin is never closed", openedAt)
+	}
+
+	return out.Bytes(), nil
 }

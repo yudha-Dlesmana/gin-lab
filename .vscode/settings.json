@@ -12,7 +12,10 @@
 
     "gopls": {
         "build.buildFlags": ["-tags=integration,testbridge,scaffold"],
-        "ui.semanticTokens": true
+        "ui.semanticTokens": true,
+        "ui.diagnostic.analyses": {
+            "writestring": false
+        }
     },
 
     "go.buildTags": "integration,testbridge,scaffold",

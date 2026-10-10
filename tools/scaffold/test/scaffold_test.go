@@ -94,8 +94,8 @@ func write(t *testing.T, path, content string) {
 }
 
 // fakeSource is a git repository that passes the -src check, small enough to say exactly
-// which files should come out.
-func fakeSource(t *testing.T) string {
+// which files should come out. extra files are committed along with the base set.
+func fakeSource(t *testing.T, extra ...map[string]string) string {
 	t.Helper()
 
 	src := t.TempDir()
@@ -104,7 +104,13 @@ func fakeSource(t *testing.T) string {
 	write(t, filepath.Join(src, ".gitignore"), ".env\n")
 	write(t, filepath.Join(src, "tracked.txt"), "tracked\n")
 	write(t, filepath.Join(src, "deleted.txt"), "deleted\n")
+	write(t, filepath.Join(src, "migrations", "embed.go"), "package migrations\n")
 	write(t, filepath.Join(src, "tools", "scaffold", "main.go"), "package main\n")
+	for _, files := range extra {
+		for rel, content := range files {
+			write(t, filepath.Join(src, rel), content)
+		}
+	}
 	git(t, src, "add", ".")
 	git(t, src, "commit", "-q", "-m", "init")
 
@@ -265,7 +271,8 @@ func TestTheWorkingTreeIsCopiedWithoutIgnoredFilesOrTheTool(t *testing.T) {
 		t.Fatalf("exit %d\n%s", r.code, r.stderr)
 	}
 
-	want := []string{".gitignore", "go.mod", "tracked.txt", "untracked.txt"}
+	want := []string{".gitignore", "go.mod", "migrations/000001_create_xxx_table.down.sql",
+		"migrations/000001_create_xxx_table.up.sql", "migrations/embed.go", "tracked.txt", "untracked.txt"}
 	if got := filesUnder(t, out); !slices.Equal(got, want) {
 		t.Errorf("copied %v, want %v.\n"+
 			".env is ignored and holds real credentials; tools/ is the scaffolder itself; "+
@@ -297,16 +304,12 @@ func TestACopyFailureRemovesTheHalfWrittenOutput(t *testing.T) {
 	assertNotCreated(t, out)
 }
 
-func TestTheBoilerplateItselfIsCopiedByteForByte(t *testing.T) {
-	root := repoRoot(t)
-	out := filepath.Join(t.TempDir(), "svc")
+// boilerplateFiles lists what the tool reads from the real repository: the working tree
+// minus ignored files, files deleted but still indexed, and the tool itself.
+func boilerplateFiles(t *testing.T, root string) []string {
+	t.Helper()
 
-	r := scaffold(t, "-src", root, "-name", "order-service", "-out", out)
-	if r.code != 0 {
-		t.Fatalf("exit %d\n%s", r.code, r.stderr)
-	}
-
-	var want []string
+	var files []string
 	for _, rel := range strings.Split(git(t, root, "ls-files", "-z", "-co", "--exclude-standard"), "\x00") {
 		if rel == "" || strings.HasPrefix(rel, "tools/") {
 			continue
@@ -314,22 +317,52 @@ func TestTheBoilerplateItselfIsCopiedByteForByte(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
 			continue
 		}
-		want = append(want, rel)
+		files = append(files, rel)
 	}
-	slices.Sort(want)
+	slices.Sort(files)
 
-	got := filesUnder(t, out)
-	if !slices.Equal(got, want) {
-		t.Fatalf("copied %d files, want %d\nextra:   %v\nmissing: %v",
-			len(got), len(want), without(got, want), without(want, got))
+	return files
+}
+
+func scaffoldBoilerplate(t *testing.T) (root, out string) {
+	t.Helper()
+
+	root = repoRoot(t)
+	out = filepath.Join(t.TempDir(), "svc")
+	if r := scaffold(t, "-src", root, "-name", "order-service", "-out", out); r.code != 0 {
+		t.Fatalf("exit %d\n%s", r.code, r.stderr)
 	}
-	for _, rel := range want {
-		a, _ := os.ReadFile(filepath.Join(root, rel))
-		b, _ := os.ReadFile(filepath.Join(out, rel))
-		if !bytes.Equal(a, b) {
-			t.Errorf("%s differs from its source", rel)
+
+	return root, out
+}
+
+func TestFilesWithoutMarkersAreCopiedByteForByte(t *testing.T) {
+	root, out := scaffoldBoilerplate(t)
+
+	for _, rel := range boilerplateFiles(t, root) {
+		dst, err := os.ReadFile(filepath.Join(out, rel))
+		switch {
+		case exampleOwned(rel):
+			if err == nil {
+				t.Errorf("%s belongs to the example and was copied", rel)
+			}
+
+			continue
+		case err != nil:
+			t.Errorf("%s was not copied: %v", rel, err)
+
+			continue
+		}
+
+		src, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(src, []byte("scaffold:")) && !bytes.Equal(src, dst) {
+			t.Errorf("%s has no marker but differs from its source", rel)
 		}
 	}
+
 	for _, rel := range []string{".env", "tools"} {
 		if _, err := os.Stat(filepath.Join(out, rel)); err == nil {
 			t.Errorf("%s was copied", rel)
@@ -338,15 +371,4 @@ func TestTheBoilerplateItselfIsCopiedByteForByte(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(out, ".env.docker")); err != nil {
 		t.Errorf(".env.docker is tracked and was not copied: %v", err)
 	}
-}
-
-func without(a, b []string) []string {
-	var out []string
-	for _, s := range a {
-		if !slices.Contains(b, s) {
-			out = append(out, s)
-		}
-	}
-
-	return out
 }
