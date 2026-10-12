@@ -99,20 +99,22 @@ func TestQuerySpansCarryTheStatementWithoutItsValues(t *testing.T) {
 		t.Fatalf("len(spans) = %d, want 1", len(spans))
 	}
 
+	// otelgorm v0.4.0 moved from semconv v1.10 to v1.43, which renamed db.statement to
+	// db.query.text. Either name carries the same text and the same masking promise.
 	var statement string
 	for _, a := range spans[0].Attributes() {
-		if a.Key == "db.statement" {
+		if a.Key == "db.query.text" || a.Key == "db.statement" {
 			statement = a.Value.AsString()
 		}
 	}
 	if statement == "" {
-		t.Fatal("the query span carries no db.statement")
+		t.Fatal("the query span carries neither db.query.text nor db.statement")
 	}
 	if strings.Contains(statement, "someone@example.com") {
-		t.Errorf("db.statement leaked a bound value: %q", statement)
+		t.Errorf("the query text leaked a bound value: %q", statement)
 	}
 	if !strings.Contains(strings.ToUpper(statement), "SELECT") {
-		t.Errorf("db.statement = %q, want the statement shape to survive masking", statement)
+		t.Errorf("query text = %q, want the statement shape to survive masking", statement)
 	}
 }
 
