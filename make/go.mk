@@ -1,4 +1,4 @@
-.PHONY: check test test-race test-integration test-bench test-layout lint tidy
+.PHONY: check test test-race test-integration test-bench test-layout lint tidy deps-major
 
 
 BRIDGE_TAG := testbridge
@@ -42,3 +42,6 @@ lint:				## golangci-lint over everything
 
 tidy:				## clean go mod
 					go mod tidy
+
+deps-major:			## List dependencies that have a newer major version
+					@go run github.com/icholy/gomajor@v0.15.0 list -major
