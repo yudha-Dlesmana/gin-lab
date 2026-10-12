@@ -7,7 +7,7 @@ import (
 )
 
 var runtimeProfiles = []string{
-	"allocs", "block", "goroutine", "heap", "mutex", "threadcreate",
+	"allocs", "block", "goroutine", "goroutineleak", "heap", "mutex", "threadcreate",
 }
 
 func (h *Handler) Prefix() string { return "/debug/pprof" }
