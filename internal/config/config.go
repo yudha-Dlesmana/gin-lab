@@ -24,20 +24,23 @@ const (
 )
 
 type Config struct {
-	App        AppConfig
-	Startup    StartupConfig
-	Shutdown   ShutdownConfig
-	Http       HttpConfig
-	Outbound   OutboundConfig
+	App       AppConfig
+	Startup   StartupConfig
+	Shutdown  ShutdownConfig
+	Http      HttpConfig
+	Outbound  OutboundConfig
+	Tracing   TracingConfig
+	Profiling ProfilingConfig
+	Auth      AuthConfig
+	RateLimit RateLimitConfig
+	Postgres  PostgresConfig
+	Redis     RedisConfig
+	RabbitMQ  RabbitConfig
+	Minio     MinioConfig
+
+	// scaffold:drop-begin
 	Settlement SettlementConfig
-	Tracing    TracingConfig
-	Profiling  ProfilingConfig
-	Auth       AuthConfig
-	RateLimit  RateLimitConfig
-	Postgres   PostgresConfig
-	Redis      RedisConfig
-	RabbitMQ   RabbitConfig
-	Minio      MinioConfig
+	// scaffold:drop-end
 }
 
 type AppConfig struct {
@@ -72,9 +75,13 @@ type OutboundConfig struct {
 	BreakerFailures uint32        `mapstructure:"OUTBOUND_BREAKER_FAILURES" validate:"gte=1"`
 	BreakerReset    time.Duration `mapstructure:"OUTBOUND_BREAKER_RESET" validate:"required,gtedur=1s"`
 }
+
+// scaffold:drop-begin
 type SettlementConfig struct {
 	URL string `mapstructure:"SETTLEMENT_URL" validate:"omitempty,http_url"`
 }
+
+// scaffold:drop-end
 type TracingConfig struct {
 	Endpoint    string  `mapstructure:"TRACING_ENDPOINT" validate:"omitempty,http_url"`
 	SampleRatio float64 `mapstructure:"TRACING_SAMPLE_RATIO" validate:"gte=0,lte=1"`
@@ -364,9 +371,11 @@ func Load(version string) (Config, error) {
 			BreakerFailures: vi.GetUint32("OUTBOUND_BREAKER_FAILURES"),
 			BreakerReset:    vi.GetDuration("OUTBOUND_BREAKER_RESET"),
 		},
+		// scaffold:drop-begin
 		Settlement: SettlementConfig{
 			URL: vi.GetString("SETTLEMENT_URL"),
 		},
+		// scaffold:drop-end
 		Profiling: ProfilingConfig{
 			BlockProfileRate:     vi.GetInt("PPROF_BLOCK_PROFILE_RATE"),
 			MutexProfileFraction: vi.GetInt("PPROF_MUTEX_PROFILE_FRACTION"),

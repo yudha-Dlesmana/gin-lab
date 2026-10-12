@@ -95,6 +95,10 @@ func (m modules) Metrics() *metrics.Metrics       { return m.metrics }
 func (m modules) Publisher() *messaging.Publisher { return m.publisher }
 func (m modules) Consumer() *messaging.Consumer   { return m.consumer }
 
+func NewConsumer(c *connections, handler map[string]messaging.Handler) *messaging.Consumer {
+	return newConsumer(c, config.Config{}, metrics.New(), nil, handler)
+}
+
 func MergeHandler(sets ...map[string]messaging.Handler) map[string]messaging.Handler {
 	return mergeHandlers(sets...)
 }

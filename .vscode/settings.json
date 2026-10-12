@@ -11,12 +11,15 @@
     },
 
     "gopls": {
-        "build.buildFlags": ["-tags=integration,testbridge"],
-        "ui.semanticTokens": true
+        "build.buildFlags": ["-tags=integration,testbridge,scaffold"],
+        "ui.semanticTokens": true,
+        "ui.diagnostic.analyses": {
+            "writestring": false
+        }
     },
 
-    "go.buildTags": "integration,testbridge",
-    "go.testTags": "integration,testbridge",
+    "go.buildTags": "integration,testbridge,scaffold",
+    "go.testTags": "integration,testbridge,scaffold",
     "go.lintTool": "golangci-lint",
     "go.lintFlags": ["--fast-only"]
 }
