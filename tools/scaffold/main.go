@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/module"
@@ -87,7 +88,7 @@ func run(o options) error {
 		if dropped(rel) {
 			continue
 		}
-		if err := copyFile(o.src, o.out, rel); err != nil {
+		if err := copyFile(o, rel); err != nil {
 			return err
 		}
 	}
@@ -109,8 +110,8 @@ func sourceFiles(src string) ([]string, error) {
 	return files, nil
 }
 
-func copyFile(src, out, rel string) error {
-	from := filepath.Join(src, rel)
+func copyFile(o options, rel string) error {
+	from := filepath.Join(o.src, rel)
 	info, err := os.Stat(from)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -122,9 +123,8 @@ func copyFile(src, out, rel string) error {
 	if err != nil {
 		return err
 	}
-	to := filepath.Join(out, rel)
-
-	data, err = transform(to, rel, data)
+	to := filepath.Join(o.out, rel)
+	data, err = transform(o, to, rel, data)
 	if err != nil {
 		return err
 	}
@@ -164,25 +164,63 @@ func writePlaceholder(out string) error {
 	return nil
 }
 
-func transform(to, rel string, data []byte) ([]byte, error) {
-	if !bytes.Contains(data, []byte("scaffold:")) {
-		return data, nil
+func transform(o options, to, rel string, data []byte) ([]byte, error) {
+	out := data
+	if bytes.Contains(data, []byte("scaffold:")) {
+		leader := "#"
+		if strings.HasSuffix(rel, ".go") {
+			leader = "//"
+		}
+		var err error
+		out, err = applyMarkers(data, leader)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", rel, err)
+		}
 	}
-	leader := "#"
-	if strings.HasSuffix(rel, ".go") {
-		leader = "//"
-	}
-	out, err := applyMarkers(data, leader)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", rel, err)
-	}
-	if strings.HasSuffix(rel, ".go") && !bytes.Equal(out, data) {
+	marked := !bytes.Equal(out, data)
+	out = rename(o, rel, out)
+	if marked && strings.HasSuffix(rel, ".go") {
+		var err error
 		out, err = imports.Process(to, out, &imports.Options{Comments: true, TabIndent: true, TabWidth: 8})
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", rel, err)
 		}
 	}
+
 	return out, nil
+}
+
+var (
+	identityFiles = []string{".env.example", "deploy/configmap.yaml.example", "deploy/local/configmap.yaml", "internal/config/config.go"}
+	identityRe    = regexp.MustCompile(`\bboilerplate\b`)
+	releaseRe     = regexp.MustCompile("Latest release: `v[0-9]+\\.[0-9]+\\.[0-9]+`")
+	imageTagRe    = regexp.MustCompile(`(ghcr\.io/[^:\s]+):[0-9]+\.[0-9]+\.[0-9]+`)
+)
+
+func rename(o options, rel string, data []byte) []byte {
+	s := string(data)
+	s = strings.ReplaceAll(s, `"`+sourceModule+`/`, `"`+o.module+`/`)
+	s = strings.ReplaceAll(s, "module "+sourceModule+"\n", "module "+o.module+"\n")
+	s = strings.ReplaceAll(s, "prefix("+sourceModule+")", "prefix("+o.module+")")
+	s = strings.ReplaceAll(s, sourceModule, o.name)
+	s = strings.ReplaceAll(s, "Gin Boilerplate", title(o.name))
+	if slices.Contains(identityFiles, rel) {
+		s = identityRe.ReplaceAllString(s, o.name)
+	}
+	switch rel {
+	case "README.md":
+		s = releaseRe.ReplaceAllString(s, "Latest release: `v0.1.0`")
+	case "deploy/deployment.yaml":
+		s = imageTagRe.ReplaceAllString(s, "${1}:0.1.0")
+	}
+	return []byte(s)
+}
+func title(name string) string {
+	words := strings.Split(name, "-")
+	for i, w := range words {
+		words[i] = strings.ToUpper(w[:1]) + w[1:]
+	}
+	return strings.Join(words, " ")
 }
 
 func applyMarkers(data []byte, leader string) ([]byte, error) {

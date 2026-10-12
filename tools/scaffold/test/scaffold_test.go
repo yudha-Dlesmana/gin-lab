@@ -336,7 +336,22 @@ func scaffoldBoilerplate(t *testing.T) (root, out string) {
 	return root, out
 }
 
-func TestFilesWithoutMarkersAreCopiedByteForByte(t *testing.T) {
+// touched reports whether the tool has a reason to change a file: a marker, a name to
+// rename, a data identity, or a release to reset.
+func touched(rel string, content []byte) bool {
+	for _, trigger := range []string{"scaffold:", "gin-boilerplate", "Gin Boilerplate"} {
+		if bytes.Contains(content, []byte(trigger)) {
+			return true
+		}
+	}
+
+	return slices.Contains([]string{
+		".env.example", "deploy/configmap.yaml.example", "deploy/local/configmap.yaml",
+		"internal/config/config.go", "README.md", "deploy/deployment.yaml",
+	}, rel)
+}
+
+func TestUntouchedFilesAreCopiedByteForByte(t *testing.T) {
 	root, out := scaffoldBoilerplate(t)
 
 	for _, rel := range boilerplateFiles(t, root) {
@@ -358,8 +373,8 @@ func TestFilesWithoutMarkersAreCopiedByteForByte(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Contains(src, []byte("scaffold:")) && !bytes.Equal(src, dst) {
-			t.Errorf("%s has no marker but differs from its source", rel)
+		if !touched(rel, src) && !bytes.Equal(src, dst) {
+			t.Errorf("%s has neither a marker nor anything to rename, but differs from its source", rel)
 		}
 	}
 
