@@ -25,6 +25,20 @@ jobs:
         run: |
           make test-integration
 
+  # scaffold:drop-begin
+  scaffold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/scaffold/go.mod
+      - name: Scaffold a service, then buid and test it
+        run: |
+          make test-scaffold
+
+  # scaffold:drop-end
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 20
