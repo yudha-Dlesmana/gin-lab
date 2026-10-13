@@ -102,7 +102,6 @@ deploy-check:		## Apply deploy/, wait for the rollout, and reach the service thr
 					esac
 
 
-
 cluster-down:		## Delete the local kind cluster
 					kind delete cluster --name $(CLUSTER)
 

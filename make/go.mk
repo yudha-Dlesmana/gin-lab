@@ -44,4 +44,4 @@ tidy:				## clean go mod
 					go mod tidy
 
 deps-major:			## List dependencies that have a newer major version
-					@go run github.com/icholy/gomajor@v0.15.0 list -major
+					@go run github.com/icholy/gomajor@v0.15.0 list -major $(GOMAJOR_FLAGS)
