@@ -10,7 +10,7 @@ Boilerplate untuk service RESTful di Go. Repositori ini menyediakan infrastruktu
 | OpenTelemetry, Prometheus | Lintas bagian, selalu terpasang; trace OTLP/HTTP saat endpoint diisi, registry Prometheus privat di port admin |
 | Kubernetes | Artefak deploy di `deploy/`, divalidasi kubeconform dan di-apply ke cluster kind sekali pakai di CI |
 
-- Go 1.26.6, module `gin-boilerplate`
+- Go 1.27.2, module `gin-boilerplate`
 - Latest release: `v0.2.0` (image di `ghcr.io/yudha-dlesmana/gin-boilerplate`)
 
 ---
@@ -44,6 +44,19 @@ Boilerplate untuk service RESTful di Go. Repositori ini menyediakan infrastruktu
 | `deploy` | manifest Kubernetes: Deployment, Service, HTTPRoute dan Middleware Traefik, HPA, PDB, NetworkPolicy, PodMonitor, PrometheusRule; ConfigMap dan Secret disimpan sebagai contoh yang tidak di-track; `deploy/local` berisi config dan dependensi khusus kind |
 | `make` | target Makefile: dipecah per topik — go, db, docker, k8s, dev, ci; `make/scripts` berisi SQL dan awk untuk `generate-model` |
 
+<!--
+# scaffold:drop-begin
+-->
+Khusus boilerplate ini, tidak ikut ke service hasil [Scaffolding](#scaffolding):
+
+| Package | Isi |
+| --- | --- |
+| `internal/example` | modul contoh: mendaftarkan route dan message handler, men-cache di Redis, mengunggah ke MinIO, memanggil settlement lewat `httpclient` |
+| `tools/scaffold` | scaffolding: menyalin boilerplate, membuang modul contoh, mengganti nama dan identitas, me-reset rilis; module Go terpisah |
+<!--
+# scaffold:drop-end
+-->
+
 Setiap package yang punya test menyimpannya di subfolder `test/` — `docs` satu-satunya pengecualian, karena hasil generate. Lihat [Tata letak test](#tata-letak-test).
 
 ---
@@ -52,7 +65,7 @@ Setiap package yang punya test menyimpannya di subfolder `test/` — `docs` satu
 
 ### Prasyarat
 
-- Go 1.26.6+
+- Go 1.27.2+
 - Docker — integration test menjalankan dependensi sungguhan lewat Testcontainers; target `image-*` juga butuh daemon
 
 CLI tools, dipasang dengan `go install` ke `$(go env GOPATH)/bin`:
@@ -60,11 +73,13 @@ CLI tools, dipasang dengan `go install` ke `$(go env GOPATH)/bin`:
 go install github.com/air-verse/air@latest                                        # hot reload
 go install github.com/swaggo/swag/cmd/swag@v1.16.6                                # dokumen OpenAPI
 go install -tags 'pgx5' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.1  # migrasi skema; build tag meng-compile driver-nya
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2         # linter dan formatter
+GOTOOLCHAIN=go1.27.2 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0  # linter dan formatter
 go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0                    # validasi manifest
 go install gorm.io/gen/tools/gentool@v0.0.3                                       # generate model dari tabel
 go install golang.org/x/tools/cmd/goimports@v0.50.0                               # import + format file model hasil generate
 ```
+
+`GOTOOLCHAIN` di baris golangci-lint wajib kalau Go lokal lebih tua dari go.mod. Di dalam repo, baris `go 1.27.2` di go.mod membuat `go` berpindah ke toolchain itu sendiri; `go install x@v` tidak membaca go.mod repo, jadi binary-nya di-build dengan Go lokal. golangci-lint yang di-build dengan Go lebih tua menolak repo ini (terukur dengan Go 1.26.6): `the Go language version (go1.26) used to build golangci-lint is lower than the targeted Go version (1.27.2)`.
 
 Cek versi yang terpasang:
 ```sh
@@ -99,39 +114,52 @@ curl -s localhost:4040/metrics | head
 ### Target Makefile
 
 ```
-help              # show available targets
-ci                # run every check CI runs, in the same order
-check             # compile + static analysis
-test              # run unit tests
-test-race         # run unit tests with the race detector
-test-integration  # integration test against throwaway containers
-test-bench        # publish round-trip against a throwaway broker
-test-layout       # fail if a test file sits outside its package's ./test
+help              # Show available targets
+ci                # Run every check CI runs, in the same order
+check             # Compile + static analysis
+test              # run unit test
+test-race         # run unit test with the race detector
+test-integration  # run integration test against throwaway containers
+test-bench        # measure publish round-trip against a throwaway broker
+test-layout       # fail if a test file sits outside its package's ./test folder
 lint              # golangci-lint over everything
 tidy              # clean go mod
-docs              # regenerate OpenAPI spec into ./docs
-docs-check        # fail if docs/ is stale or hand edited
-dev               # run server with hot reload
+deps-major        # List dependencies that have a newer major version
+docs              # Regenerate OpenAPI spec into ./docs
+docs-check        # Fail if docs/ is stale or hand edited
+dev               # Run server with hot reload
+```
+<!--
+# scaffold:drop-begin
+-->
+```
+scaffold          # New service from this boilerplate
+test-scaffold     # Scaffold into a temp dir, then build and test the result
+```
+<!--
+# scaffold:drop-end
+-->
+```
 migrate-create    # create a new migration: make migrate-create name=create_xxx_table
-migrate-up        # apply all migrations
-migrate-down      # roll back the last migration
+migrate-up        # apply all migration
+migrate-down      # rollback 1 last migration
 migrate-fix       # force schema version back to the last clean one
 migrate-check     # dry-run every migration up, down, then up again on a throwaway database
-migrate-version   # print the current schema version
+migrate-version   # schema version
 generate-model    # generate model: make table=... package=...
-image             # build the container image
-image-run         # run the image on the shared infra network
-image-shell       # open a shell inside the image
-image-stop        # stop the container with SIGTERM and let it drain
-manifests         # validate deploy/ against the Kubernetes schemas
-cluster-up        # create the local kind cluster and install its add-ons
-metrics-install   # install metrics-server into the local cluster and wait for it
-gateway-install   # install the Gateway API CRDs and Traefik into the local cluster and wait for it
-crds-install      # install the Prometheus Operator CRDs PodMonitor and PrometheusRule need
-image-load        # build the image under the tag deploy/ names and load it into the cluster
-local-up          # apply the local config and dependencies, wait until they are available
-deploy-check      # apply deploy/, wait for the rollout, reach the service through the gateway
-cluster-down      # delete the local kind cluster
+image             # Build the container image
+image-run         # Run the image on the shared infra network
+image-shell       # Open a shell inside the image
+image-stop        # Stop the container with SIGTERM and let it drain
+manifests         # Validate deploy/ against the Kubernetes schemas
+cluster-up        # Create the local kind cluster and install metrics-server, the gateway, and the Prometheus Operator CRDs
+metrics-install   # Install metrics-server into the local cluster and wait for it
+gateway-install   # Install the Gateway API CRDs and Traefik into the local cluster and wait for it
+crds-install      # Install the prometheus Operator CRDs, PodMonitor and PrometheusRule apply
+image-load        # Build the image under the tag deploy/ names and load it into the local cluster
+local-up          # Apply the local config and dependencies and wait until they are ready
+deploy-check      # Apply deploy/, wait for the rollout, and reach the service through the gateway
+cluster-down      # Delete the local kind cluster
 ```
 
 Makefile menyusun `DB_URL` dari `.env` — override hanya kalau ingin menjangkau database lain.
@@ -164,6 +192,40 @@ func PublicRoutes(base string, mods []Registrar) map[string]struct{} {
 Bridge ini membungkus identifier privat di package yang sama alih-alih menjadikannya publik, jadi permukaan publik package bergantung pada build tag.
 
 ---
+
+<!--
+# scaffold:drop-begin
+-->
+## Scaffolding
+
+Service baru dibuat dari checkout boilerplate ini:
+
+```sh
+make scaffold name=order-service out=../order-service                                      # module path = name
+make scaffold name=order-service out=../order-service module=github.com/<user>/order-service
+make test-scaffold                                                                          # scaffold ke folder sementara, lalu build dan test hasilnya
+```
+
+Tool-nya ada di `tools/scaffold`, module Go terpisah yang dijalankan dengan `go run -C tools/scaffold`. Yang dilakukannya:
+
+- Memvalidasi input: `name` hanya huruf kecil, angka, dan `-`, diawali huruf, paling panjang 63 karakter; `module` harus import path yang sah; `out` belum boleh ada; sumbernya harus checkout `gin-boilerplate`.
+- Menyalin file dari `git ls-files --cached --others --exclude-standard`, kecuali `tools/`. File yang di-ignore git, termasuk `.env`, tidak ikut.
+- Membuang `internal/example/`, setiap `migrations/*.sql`, dan `cmd/server/test/scaffold_markers_test.go`, lalu menulis placeholder `migrations/000001_create_xxx_table.*`.
+- Mengganti module path, nama `gin-boilerplate`, dan judul `Gin Boilerplate` — termasuk judul swagger dan judul README ini. `boilerplate` sebagai identitas data (`POSTGRES_NAME`, `RABBITMQ_EXCHANGE`, `RABBITMQ_QUEUE`, `MINIO_BUCKET`, `AUTH_AUDIENCE`) diganti hanya di `.env.example`, kedua ConfigMap, dan `internal/config/config.go`.
+- Me-reset rilis: baris `Latest release:` di README menjadi `v0.1.0`, tag image di `deploy/deployment.yaml` menjadi `0.1.0`.
+
+Kalau satu langkah gagal, folder `out` dihapus lagi.
+
+Bagian yang hanya milik boilerplate ditandai di sumbernya dengan komentar satu baris `// scaffold:<verb>` di file Go dan `# scaffold:<verb>` di file lain — env, YAML, Makefile, Markdown. Pasangan `drop-begin` … `drop-end` membuang semua baris di antaranya; `keep <baris>` menulis `<baris>` tanpa penandanya. Tool hanya mengenali bentuk yang persis, dan sisanya ikut tersalin apa adanya, jadi `cmd/server/test/scaffold_markers_test.go` memeriksa setiap file di repo — README ini juga: baris yang menyerupai penanda tapi tidak persis sah, seperti spasi setelah titik dua, verb yang tidak dikenal, teks di belakang `drop-begin`, atau `//` di YAML, menggagalkan test. Di Markdown, penanda dibungkus komentar HTML (`<!--` di atasnya, `-->` di bawahnya) supaya tidak dirender sebagai heading; di service hasil scaffold yang tersisa hanya komentar kosong.
+
+Commit service hasil scaffold sebelum `make image` atau `make image-load`. `TAG` berasal dari `git describe --always --dirty`; tanpa commit nilainya kosong, image di-build dengan `VERSION` kosong, dan binary berhenti dengan `Version is a required field`. Terukur di kind: `order-service` hasil scaffold lolos `make deploy-check`.
+
+Database service baru tidak dibuat oleh aplikasi — lihat [Keterbatasan yang diketahui](#keterbatasan-yang-diketahui).
+
+---
+<!--
+# scaffold:drop-end
+-->
 
 ## Dua port
 
@@ -300,14 +362,25 @@ func (h *Handler) RegisterRoutes(g *gin.RouterGroup) {
 }
 ```
 
-Daftarkan di `internal/app/modules.go`:
+Daftarkan di field `api` milik `buildModules`, di `internal/app/modules.go`. Setiap argumen `slices.Concat` adalah satu slice `router.Registrar`; modul yang punya lebih dari satu handler mengembalikan slice-nya sendiri:
 ```go
-api: []router.Registrar{
-	things.NewHandler(thingsSvc),
-},
+api: slices.Concat(
+	[]router.Registrar{
+		things.NewHandler(thingsSvc),
+	},
+	orders.Registrars(),
+),
 ```
 
 Router memasangnya di bawah `/api/v1/thing/...`.
+
+<!--
+# scaffold:drop-begin
+-->
+Modul contoh, `internal/example`, memakai pola itu: `example.New(example.Deps{...})` membangun service-nya sekali, lalu `Registrars()` dan `MessageHandlers()` menyerahkan route dan message handler-nya ke `buildModules`.
+<!--
+# scaffold:drop-end
+-->
 
 **Route publik.** Saat auth menyala tapi sebuah endpoint harus tetap terbuka, modulnya sendiri yang mendeklarasikan:
 ```go
@@ -348,17 +421,28 @@ if err := c.ShouldBindJSON(&in); err != nil {
 
 Upload multipart menyimpan 1 MiB di memori — `MaxMultipartMemory` di engine — dan sisanya tumpah ke file sementara.
 
-**Message handler.** Saat RabbitMQ menyala, daftarkan handler di `messageHandlers()`, di `internal/app/modules.go`:
+**Message handler.** Saat RabbitMQ menyala, modul mengembalikan map handler-nya:
 
 ```go
-func messageHandlers() map[string]messaging.Handler {
+func (m *Module) MessageHandlers() map[string]messaging.Handler {
 	return map[string]messaging.Handler{
-		"user.created": userSvc.OnCreated,
+		"user.created": m.svc.OnCreated,
 	}
 }
 ```
 
-Kunci map adalah routing key: consumer mencari routing key pesan yang masuk dan menjalankan handler yang ditemukannya. Kunci yang tidak didaftarkan siapa pun di-nack ke DLQ sebagai `unhandled`.
+lalu map itu diserahkan ke `mergeHandlers(...)` di `internal/app/modules.go`:
+
+```go
+consumer := newConsumer(
+	c, cfg, metricSvc, publisher,
+	mergeHandlers(
+		users.MessageHandlers(),
+	),
+)
+```
+
+Kunci map adalah routing key: consumer mencari routing key pesan yang masuk dan menjalankan handler yang ditemukannya. Kunci yang tidak didaftarkan siapa pun di-nack ke DLQ sebagai `unhandled`. `mergeHandlers` menggabungkan map dari setiap modul; routing key yang diklaim dua modul membuat startup panic dengan `messaging: routing key <key> has two handlers`.
 
 Handler yang mengembalikan error dicoba lagi ([Messaging](#messaging-opsional)), jadi handler harus *idempotent*: pesan yang sama bisa sampai lebih dari sekali. `Message.Attempt` memberi tahu percobaan ke berapa yang sedang berjalan, dimulai dari 1. Error yang tidak akan sembuh dengan menunggu — body yang tidak bisa di-parse, misalnya — dibungkus dengan `messaging.ErrPermanent`, supaya langsung masuk DLQ tanpa menghabiskan jatah percobaan:
 
@@ -463,6 +547,14 @@ Field rahasia memakai `config.Secret`: `String()`, `GoString()`, dan `MarshalJSO
 
 Daftar variabel lengkap ada di [.env.example](.env.example). Grupnya: `HTTP_*`, `OUTBOUND_*`, `AUTH_*`, `RATELIMIT_*`, `STARTUP_*`, `SHUTDOWN_*`, `POSTGRES_*`, `REDIS_*`, `RABBITMQ_*`, `MINIO_*`, `TRACING_*`, `PPROF_*`, ditambah yang berdiri sendiri: `SERVICE_NAME`, `ENV`, `LOG_LEVEL`, `PORT`, `ADMIN_PORT`, dan `TRUSTED_PROXIES`.
 
+<!--
+# scaffold:drop-begin
+-->
+`SETTLEMENT_URL` milik modul contoh: base URL layanan settlement yang dipanggil lewat `httpclient`, divalidasi sebagai URL `http`/`https` hanya saat diisi. Kosong berarti client-nya tidak dibangun. `.env.example` mengisinya `http://localhost:8080`; kedua ConfigMap membiarkannya kosong.
+<!--
+# scaffold:drop-end
+-->
+
 Postgres wajib: database didial di `app.New`, jadi `POSTGRES_*` divalidasi di setiap boot.
 
 Fitur opsional mati secara default di kode: `AUTH_ENABLED`, `RATELIMIT_ENABLED`, `REDIS_ENABLED`, `RABBITMQ_ENABLED`, `MINIO_ENABLED`. `.env.example` menyalakan semua flag-nya dengan setiap grup terisi.
@@ -522,7 +614,7 @@ Aktif saat `RABBITMQ_ENABLED=true`.
 
 **Publish** memakai publisher confirm dan mendengarkan `Return` — pesan yang tidak bisa dirutekan dihitung sebagai kegagalan (`unroutable`), bukan sukses diam-diam. Timeout per publish: `RABBITMQ_PUBLISH_TIMEOUT`.
 
-**Consume** baru hidup begitu ada handler yang didaftarkan: consumer hanya dibangun saat `messageHandlers()` di `internal/app/modules.go` tidak kosong — selama map itu kosong, publisher tetap jalan, tapi tidak ada yang mendengarkan queue. Cara mendaftarkannya ada di [Menambah modul](#menambah-modul). Consumer memakai prefetch `RABBITMQ_PREFETCH`; setiap pesan berjalan di bawah timeout handler 30 detik — konstanta di `internal/messaging`, bukan env var — dan consumer span yang bergabung dengan trace publisher.
+**Consume** baru hidup begitu ada handler yang didaftarkan: consumer hanya dibangun oleh `newConsumer` saat map hasil `mergeHandlers(...)` di `internal/app/modules.go` tidak kosong — selama map itu kosong, publisher tetap jalan, tapi tidak ada yang mendengarkan queue. Cara mendaftarkannya ada di [Menambah modul](#menambah-modul). Consumer memakai prefetch `RABBITMQ_PREFETCH`; setiap pesan berjalan di bawah timeout handler 30 detik — konstanta di `internal/messaging`, bukan env var — dan consumer span yang bergabung dengan trace publisher.
 
 **Retry.** Saat handler mengembalikan error — termasuk karena kehabisan waktu — consumer mem-publish salinan pesan ke `<exchange>.retry` dengan header `x-retry-attempt` yang dinaikkan satu, menunggu confirm, lalu meng-ack pesan aslinya (`retried`). Salinan itu menunggu di `<queue>.retry` selama `RABBITMQ_RETRY_DELAY`, lalu di-dead-letter kembali ke exchange utama dengan routing key, `MessageId`, dan header trace yang sama, dan handler dicoba lagi. Jedanya dipasang di properti `expiration` setiap pesan, bukan sebagai argumen queue: deklarasi ulang queue dengan argumen berbeda ditolak broker (`406 PRECONDITION_FAILED`), jadi jeda yang disimpan di queue tidak bisa diubah tanpa menghapus queue-nya. Karena semua pesan membawa jeda yang sama, pesan kedaluwarsa sesuai urutan masuknya. Jumlah percobaan dihitung dari header milik sendiri, bukan `x-death`: broker tidak menaikkan `x-death` untuk pesan yang di-publish ulang oleh client.
 
@@ -579,6 +671,14 @@ config.Load
                   └─ app.Run            consumer.Start, then serve admin + public
 ```
 
+<!--
+# scaffold:drop-begin
+-->
+Di boilerplate ini, `buildModules` juga membangun client settlement (saat `SETTLEMENT_URL` diisi) dan modul contoh.
+<!--
+# scaffold:drop-end
+-->
+
 ### Shutdown
 
 `SIGINT` atau `SIGTERM` memulai urutan berikut, dibatasi oleh `SHUTDOWN_TIMEOUT`:
@@ -588,6 +688,14 @@ config.Load
 3. tunggu `SHUTDOWN_DRAIN_DELAY`, jeda yang memberi load balancer waktu mengeluarkan pod dari rotasi sebelum listener ditutup
 4. `Shutdown` pada server publik, lalu pada server admin
 5. setiap closer berjalan dalam urutan registrasi **terbalik**: listener admin, listener publik, publisher, auth, rabbit, redis, postgres, dan flush tracing terakhir, supaya span dari langkah-langkah sebelumnya tetap keluar dari proses
+
+<!--
+# scaffold:drop-begin
+-->
+Client settlement milik modul contoh menambah satu closer, di antara listener publik dan publisher.
+<!--
+# scaffold:drop-end
+-->
 
 Flush tracing satu-satunya pengecualian dari budget itu: closer-nya membuka context baru dengan `SHUTDOWN_TIMEOUT` penuh, supaya span terakhir tidak hilang hanya karena jam shutdown sudah habis. Kasus terburuk teoritisnya mendekati dua kali `SHUTDOWN_TIMEOUT`.
 
@@ -624,7 +732,15 @@ Membuat migrasi baru:
 make migrate-create name=create_users_table
 ```
 
-`migrations/000001_create_xxx_table.*` adalah placeholder; hapus saat modul pertama masuk.
+Service hasil scaffold mulai dengan placeholder `migrations/000001_create_xxx_table.*`; hapus saat modul pertama masuk.
+
+<!--
+# scaffold:drop-begin
+-->
+Di boilerplate ini, `migrations/` berisi skema modul contoh: `000001` membuat enum serta tabel `resources`, `requests`, dan `request_lines`, `000002` mengisi `resources`, dan `000003` menambah `idempotency_key` ke `requests` beserta unique index-nya. Ketiganya dibuang scaffold bersama `internal/example`.
+<!--
+# scaffold:drop-end
+-->
 
 ---
 
@@ -634,9 +750,9 @@ Model GORM dibuat dari skema database, bukan ditulis tangan. Satu package mendap
 
 ```sh
 make migrate-up                                              # skema DB harus sudah terbaru
-make generate-model table=items,orders,order_items package=example
-make generate-model table=payments package=example           # menambah tabel: cukup tabel yang baru
-make generate-model package=example                          # refresh semua tabel yang sudah ada di file
+make generate-model table=items,orders,order_items package=order
+make generate-model table=payments package=order             # menambah tabel: cukup tabel yang baru
+make generate-model package=order                            # refresh semua tabel yang sudah ada di file
 ```
 
 Daftar tabel diambil dari file yang sudah ada — blok `TableNameXxx = "..."` — lalu digabung dengan `table=`. Karena itu tabel lama tidak perlu disebut lagi, dan `table=` hanya wajib saat file belum ada. Urutan di `table=` tidak berpengaruh: model diurutkan menurut nama struct.
@@ -827,6 +943,15 @@ Yang disediakan [Dockerfile](Dockerfile): `alpine:3.24` dengan `ca-certificates`
 | `ci.yml` (job `cluster`) | push ke main, pull request | `make cluster-up`, `make image-load`, `make local-up`, `make deploy-check` di cluster kind yang baru; mencetak pod, log, dan event saat sebuah langkah gagal |
 | `image.yml` | tag `v*`, pull request, manual | build multi-arch, smoke test versi, push ke GHCR (hanya tag) |
 | `security.yml` | Senin 02:00 UTC, pull request, manual | `govulncheck ./...`, dipatok ke `govulncheck@v1.6.0` |
+| `deps.yml` | tanggal 1 tiap bulan 03:00 UTC, manual | `make deps-major`, lalu satu issue per dependency yang punya versi major baru, berlabel `major-update` |
+
+<!--
+# scaffold:drop-begin
+-->
+Di boilerplate ini, `ci.yml` punya job keempat, `scaffold`, yang berjalan di push ke main dan pull request: `make test-scaffold`, dengan Go dari `tools/scaffold/go.mod`.
+<!--
+# scaffold:drop-end
+-->
 
 `make ci` menjalankan `check` → `test-race` → `lint` → `manifests` → `docs-check`. CI menjalankan pengecekan yang sama dengan tiga perbedaan: lint lewat `golangci-lint-action` alih-alih `make lint`, `docs-check` dan `manifests` bertukar tempat, dan CI lalu mem-build image tanpa push — langkah yang tidak dimiliki `make ci`.
 
@@ -834,7 +959,23 @@ Job `cluster` mematok `kubectl` ke v1.37.0 lewat `azure/setup-kubectl` — kubec
 
 `docs-check` membuat ulang dengan `swag init` lalu menjalankan `git diff --exit-code docs/`, jadi ia gagal setiap kali `docs/` berbeda dari hasil anotasi — dokumen OpenAPI selalu berasal dari anotasi dan tidak pernah diedit tangan.
 
-`dependabot.yml` menaikkan tiga ekosistem setiap minggu: `gomod`, `github-actions`, dan `docker` (base image di `Dockerfile` dan node image di `kind.yaml`, keduanya di root). PR node image hanya mengganti baris `image:`; versi kind yang menjadi pemilik digest-nya, `kubectl` di job `cluster`, dan `KUBERNETES_VERSION` di `make/k8s.mk` harus dinaikkan bersamanya. Sisanya manual, karena bukan manifest yang bisa dibaca Dependabot: versi tool yang ditulis di dalam langkah `run:` (`swag`, `kubeconform`, `govulncheck`), input `version:` milik `golangci-lint-action`, versi `kind`, `kubectl`, dan Helm di job `cluster`, `METRICS_SERVER_VERSION`, `GATEWAY_API_VERSION`, `TRAEFIK_CHART_VERSION`, dan `PROMETHEUS_OPERATOR_VERSION` di `make/k8s.mk`, image di `deploy/local/` (entri `docker` hanya menunjuk ke `/`), dan daftar `go install` di [Prasyarat](#prasyarat).
+`dependabot.yml` menaikkan tiga ekosistem setiap bulan:
+
+- `gomod`: hanya dependency langsung; minor dan patch digabung dalam satu PR (grup `go-deps`), versi major diabaikan — itu bagian `deps.yml`.
+- `github-actions`: semua action digabung dalam satu PR, termasuk versi major.
+- `docker`: base image `alpine` di `Dockerfile` dan node image di `kind.yaml`, keduanya di root. `golang` diabaikan: versi Go dinaikkan manual, bersamaan di `go.mod` dan `Dockerfile`, karena CI memasang Go dari `go.mod` — `TestTheImageIsBuiltWithTheGoThatCITests` gagal kalau keduanya berbeda atau tag-nya bukan versi patch penuh. PR node image hanya mengganti baris `image:`; versi kind yang menjadi pemilik digest-nya, `kubectl` di job `cluster`, dan `KUBERNETES_VERSION` di `make/k8s.mk` harus dinaikkan bersamanya.
+
+Sisanya manual, karena bukan manifest yang bisa dibaca Dependabot: versi tool yang ditulis di dalam langkah `run:` (`swag`, `kubeconform`, `govulncheck`), input `version:` milik `golangci-lint-action`, versi `kind`, `kubectl`, dan Helm di job `cluster`, `METRICS_SERVER_VERSION`, `GATEWAY_API_VERSION`, `TRAEFIK_CHART_VERSION`, dan `PROMETHEUS_OPERATOR_VERSION` di `make/k8s.mk`, versi `gomajor` di target `deps-major`, image di `deploy/local/` (entri `docker` hanya menunjuk ke `/`), dan daftar `go install` di [Prasyarat](#prasyarat).
+
+<!--
+# scaffold:drop-begin
+-->
+`tools/scaffold` juga manual: entri `gomod` hanya menunjuk ke `/`, dan `deps-major` hanya memeriksa module root, jadi dependency di `tools/scaffold/go.mod` tidak dinaikkan siapa pun. Baris `go` di sana ikut dinaikkan bersama `go.mod` root — `tools/scaffold/test/toolchain_test.go` gagal kalau keduanya berbeda.
+<!--
+# scaffold:drop-end
+-->
+
+`deps.yml` menjalankan `make deps-major GOMAJOR_FLAGS=-json`, lalu `.github/scripts/major-update-issues.sh` menyelaraskan issue berlabel `major-update` dengan hasilnya: membuat issue untuk dependency yang belum punya, menambah komentar saat versi major yang lebih baru muncul, dan menutup issue yang dependency-nya tidak lagi punya versi major baru. `make deps-major` menampilkan daftar yang sama di lokal.
 
 ---
 
@@ -853,9 +994,4 @@ Job `cluster` mematok `kubectl` ke v1.37.0 lewat `azure/setup-kubectl` — kubec
 - Jumlah replika dibatasi `max_connections`. `TestTheConnectionPoolsFitPostgresAtMaxReplicas` mengunci `maxReplicas × POSTGRES_MAX_OPEN_CONNECTIONS + maxReplicas` di bawah 97, slot yang diterima Postgres default — pool yang melewatinya membuat init container `migrate` di pod baru ditolak `too many clients` dan *crash-loop*, persis saat HPA paling butuh pod itu. Menaikkan `maxReplicas` di atas 6 membuat test itu gagal. Hitung ulang sebelum menaikkannya: turunkan `POSTGRES_MAX_OPEN_CONNECTIONS`, naikkan `max_connections`, atau pasang *connection pooler* di depan Postgres.
 - Dua bentuk 429. Gateway membatasi per IP lewat Middleware Traefik di `deploy/httproute.yaml`, aplikasi membatasi per subject lewat `RateLimit` — keduanya menjaga hal berbeda, dan gateway menolak sebelum request sampai ke aplikasi. Client menerima 429 berupa envelope JSON `RATE_LIMITED` dari aplikasi, atau dari Traefik tanpa `Content-Type`, dengan body `Too Many Requests` dan `Retry-After: 1` (terukur di kind), dan harus menangani keduanya. Perlakukan setiap 429 sebagai "coba lagi nanti", hormati `Retry-After` yang dibawa keduanya, dan baca envelope hanya saat `Content-Type`-nya `application/json`.
 - Dokumen API hanya untuk development. Redirect `/` dan route `/swagger/*any` didaftarkan hanya saat `ENV=development`, walaupun dokumen OpenAPI hasil generate tetap ter-compile ke binary. Pertukarannya adalah *attack surface* yang lebih kecil: spec itu mendaftar setiap route, parameter, dan skema. Di luar development, spec tidak bisa dibuka dari service yang berjalan. Ambil kontraknya dari `docs/swagger.json` di repo, atau jalankan service secara lokal dengan `ENV=development` dan buka `http://localhost:4041/`.
-
----
-
-## TODO
-
-- *Scaffolding*: membuat service baru dari boilerplate ini.
+- Database dibuat di luar aplikasi. `infra.NewPostgres` mendial database `POSTGRES_NAME` yang harus sudah ada, dan `./server migrate` maupun `make migrate-up` hanya membuat tabel di dalamnya — berbeda dengan `infra.NewMinio`, yang membuat bucket-nya sendiri saat belum ada, dan `messaging.Topology`, yang mendeklarasikan exchange dan queue setiap kali connect. Membuat database butuh hak `CREATEDB` atau superuser di Postgres yang dipakai bersama banyak service, dan user aplikasi sengaja hanya memegang database miliknya sendiri. Service baru gagal start sampai database dan user-nya dibuat tangan, dan database itu tetap menerima koneksi dari user service lain — tabelnya tidak terbaca, tapi CONNECT-nya lolos — sampai hak `CONNECT` milik `PUBLIC` dicabut (terukur di stack infra bersama). Di repo infrastructure, jalankan `make db-pg-<svc>` lalu `make user-pg name=<user> pass=<pass> db=<svc>`, cabut akses publiknya sebagai superuser dengan `REVOKE CONNECT ON DATABASE "<svc>" FROM PUBLIC`, isi `POSTGRES_USER`, `POSTGRES_PASSWORD`, dan `POSTGRES_NAME` di `.env`, lalu jalankan `make migrate-up`.
