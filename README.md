@@ -67,6 +67,7 @@ Setiap package yang punya test menyimpannya di subfolder `test/` — `docs` satu
 
 - Go 1.27.2+
 - Docker — integration test menjalankan dependensi sungguhan lewat Testcontainers; target `image-*` juga butuh daemon
+- jq — dipakai contoh `curl` di bawah; macOS 15+ sudah membawanya di `/usr/bin/jq`
 
 CLI tools, dipasang dengan `go install` ke `$(go env GOPATH)/bin`:
 ```sh
@@ -77,13 +78,14 @@ GOTOOLCHAIN=go1.27.2 go install github.com/golangci/golangci-lint/v2/cmd/golangc
 go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0                    # validasi manifest
 go install gorm.io/gen/tools/gentool@v0.0.3                                       # generate model dari tabel
 go install golang.org/x/tools/cmd/goimports@v0.50.0                               # import + format file model hasil generate
+go install golang.org/x/vuln/cmd/govulncheck@v1.6.0                               # scan kerentanan, sama dengan security.yml
 ```
 
 `GOTOOLCHAIN` di baris golangci-lint wajib kalau Go lokal lebih tua dari go.mod. Di dalam repo, baris `go 1.27.2` di go.mod membuat `go` berpindah ke toolchain itu sendiri; `go install x@v` tidak membaca go.mod repo, jadi binary-nya di-build dengan Go lokal. golangci-lint yang di-build dengan Go lebih tua menolak repo ini (terukur dengan Go 1.26.6): `the Go language version (go1.26) used to build golangci-lint is lower than the targeted Go version (1.27.2)`.
 
 Cek versi yang terpasang:
 ```sh
-for t in air swag migrate golangci-lint kubeconform gentool goimports; do
+for t in air swag migrate golangci-lint kubeconform gentool goimports govulncheck; do
   printf '%-14s ' "$t"
   go version -m "$(command -v "$t")" | awk '$1=="mod"{print $2, $3; exit}'
 done
