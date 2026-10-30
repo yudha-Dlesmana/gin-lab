@@ -23,7 +23,6 @@ func WithRequestID(ctx context.Context, id string) context.Context {
 
 func Subject(ctx context.Context) string {
 	sub, _ := ctx.Value(subjectKey).(string)
-
 	return sub
 }
 
