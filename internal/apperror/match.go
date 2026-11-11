@@ -3,14 +3,13 @@ package apperror
 import "errors"
 
 func From(err error) *Error {
-	var appErr *Error
-	if errors.As(err, &appErr) {
+	if appErr, ok := errors.AsType[*Error](err); ok {
 		return appErr
 	}
 	return Internal(err)
 }
 
 func IsCode(err error, code Code) bool {
-	var appErr *Error
-	return errors.As(err, &appErr) && appErr.Code == code
+	appErr, ok := errors.AsType[*Error](err)
+	return ok && appErr.Code == code
 }
